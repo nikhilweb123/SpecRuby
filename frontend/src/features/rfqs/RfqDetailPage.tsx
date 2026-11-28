@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Pencil } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { useAuth } from "../../app/auth";
@@ -11,10 +11,12 @@ import { Select } from "../../components/ui/Form";
 import { Tabs } from "../../components/ui/Tabs";
 import { EmptyState, ErrorState, Spinner } from "../../components/ui/States";
 import { STATUS_TRANSITIONS } from "../../demo/rules";
-import { changeRfqStatus, getAnalysis, getLookups, getRfq, listDocuments, listEstimates } from "../../demo/service";
+import { getAnalysis, listDocuments, listEstimates, statusPrecondition, syncRfq } from "../../demo/service";
 import type { Rfq, RfqStatus } from "../../demo/types";
+import { orgApi, rfqApi } from "../../lib/backend";
 import { formatDate, formatDateTime, humanize } from "../../lib/format";
 import { useAppMutation } from "../../lib/mutation";
+import { useCustomers } from "../../lib/queries";
 import { QuotationTab } from "../quotations/QuotationTab";
 import { AnalysisTab } from "./AnalysisTab";
 import { CostingTab } from "./CostingTab";
@@ -25,10 +27,18 @@ import { PART_FAMILIES, RfqFormModal } from "./RfqForms";
 
 function StatusControl({ rfq }: { rfq: Rfq }) {
   const [target, setTarget] = useState<RfqStatus | "">("");
-  const mutation = useAppMutation((to: RfqStatus) => changeRfqStatus(rfq.id, to), {
-    success: (r) => `Status changed to ${humanize(r.status)}`,
-    onSuccess: () => setTarget(""),
-  });
+  const mutation = useAppMutation(
+    async (to: RfqStatus) => {
+      // Demo-module preconditions (estimate/quotation exist) are checked here; the API enforces the workflow graph.
+      const blocked = statusPrecondition(rfq.id, to);
+      if (blocked) throw new Error(blocked);
+      return rfqApi.changeStatus(rfq.id, to);
+    },
+    {
+      success: (r) => `Status changed to ${humanize(r.status)}`,
+      onSuccess: () => setTarget(""),
+    },
+  );
   const options = STATUS_TRANSITIONS[rfq.status];
   if (options.length === 0) return null;
   return (
@@ -52,6 +62,7 @@ function OverviewTab({ rfq, customerName, assignee }: { rfq: Rfq; customerName: 
   const docs = useQuery({ queryKey: ["documents", rfq.id], queryFn: () => listDocuments(rfq.id) });
   const analysis = useQuery({ queryKey: ["analysis", rfq.id], queryFn: () => getAnalysis(rfq.id) });
   const estimates = useQuery({ queryKey: ["estimates", rfq.id], queryFn: () => listEstimates(rfq.id) });
+  const history = useQuery({ queryKey: ["rfq-history", rfq.id], queryFn: () => rfqApi.history(rfq.id) });
   const pending = analysis.data?.characteristics.filter((c) => c.review_status === "pending").length ?? 0;
   const openFindings = analysis.data?.findings.filter((f) => f.status === "open").length ?? 0;
   const approved = estimates.data?.find((e) => e.status === "approved");
@@ -89,7 +100,26 @@ function OverviewTab({ rfq, customerName, assignee }: { rfq: Rfq; customerName: 
           )}
         </CardBody>
       </Card>
-      <Card>
+      <Card className="lg:col-span-3">
+        <CardHeader title="Status history" description="Recorded on the server for every change" />
+        {history.data?.length ? (
+          <ol className="divide-y divide-slate-100">
+            {history.data.map((h, i) => (
+              <li key={i} className="flex flex-col gap-0.5 px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:gap-4 sm:px-5">
+                <span className="w-40 shrink-0 text-xs text-slate-500">{formatDateTime(h.created_at)}</span>
+                <span className="text-slate-700">
+                  {h.from_status ? `${humanize(h.from_status)} → ` : ""}
+                  <span className="font-medium text-slate-900">{humanize(h.to_status)}</span> · {h.changed_by_name}
+                  {h.comment && <span className="text-slate-500"> · {h.comment}</span>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="px-4 py-3 text-sm text-slate-500 sm:px-5">{history.isPending ? "Loading…" : "No history"}</p>
+        )}
+      </Card>
+      <Card className="lg:order-first lg:col-start-3 lg:row-start-1">
         <CardHeader title="Progress" />
         <ol className="divide-y divide-slate-100">
           {steps.map((s) => (
@@ -124,8 +154,13 @@ export function RfqDetailPage() {
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
   const [editOpen, setEditOpen] = useState(false);
-  const rfq = useQuery({ queryKey: ["rfq", id], queryFn: () => getRfq(id) });
-  const lookups = useQuery({ queryKey: ["lookups"], queryFn: getLookups });
+  const rfq = useQuery({ queryKey: ["rfq", id], queryFn: () => rfqApi.get(id) });
+  const customers = useCustomers();
+  const members = useQuery({ queryKey: ["members"], queryFn: orgApi.members, enabled: can("users:manage") });
+  // Mirror the live RFQ into the browser store so the demo tabs (documents, analysis, …) can reference it.
+  useEffect(() => {
+    if (rfq.data) syncRfq(rfq.data);
+  }, [rfq.data]);
   const tab = TABS.some((t) => t.id === params.get("tab")) ? (params.get("tab") as string) : "overview";
 
   if (rfq.isPending) return <Spinner />;
@@ -139,8 +174,8 @@ export function RfqDetailPage() {
     );
   }
   const r = rfq.data;
-  const customerName = lookups.data?.customers.find((c) => c.id === r.customer_id)?.name ?? "—";
-  const assignee = lookups.data?.users.find((u) => u.id === r.assigned_to)?.full_name ?? "Unassigned";
+  const customerName = customers.data?.find((c) => c.id === r.customer_id)?.name ?? "—";
+  const assignee = !r.assigned_to ? "Unassigned" : (members.data?.find((m) => m.user_id === r.assigned_to)?.full_name ?? "Assigned");
 
   return (
     <>
@@ -169,7 +204,7 @@ export function RfqDetailPage() {
       />
       <Tabs tabs={TABS} active={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} />
       <div className="mt-6">
-        {lookups.error && <ErrorState error={lookups.error} />}
+        {customers.error && <ErrorState error={customers.error} />}
         {tab === "overview" && <OverviewTab rfq={r} customerName={customerName} assignee={assignee} />}
         {tab === "documents" && <DocumentsTab rfq={r} />}
         {tab === "analysis" && <AnalysisTab rfq={r} />}

@@ -14,8 +14,13 @@ captured in `docs/REQUIREMENTS.md`. Approved design: `docs/ARCHITECTURE.md`, `do
   RFQs (documents, drawing review, process & quality, feasibility, costing, quotation tabs), quotations, machines,
   materials, users, organisation & plan, audit log, platform admin. Data lives in a browser store
   (`frontend/src/demo/`); money maths calls the real backend `/api/v1/calculations/*` endpoints.
-- Next: replace the demo store module by module with real persistence, starting with Phase 4 (auth + orgs). Keep
-  each screen's behaviour; swap `demo/service.ts` calls for `lib/api.ts` calls one feature at a time.
+- Phase 4 is done (2026-11-29): auth (argon2id, 15-minute access JWT kept in memory, rotating httpOnly refresh cookie
+  with reuse detection, lockout, Redis rate limits), organisations, memberships and roles, invitations, plans,
+  subscriptions, the credit ledger, referral credits, platform admin and the audit log. The customer and RFQ APIs
+  (CRUD, server-side filters, workflow and history, dashboard) also landed early from Phase 5. Migration 0002.
+  `python -m app.cli seed-demo` creates the demo company with fixed UUIDs.
+- Next: Phase 5 remainder (documents: real upload and storage), then Phases 6+. Replace `demo/service.ts` modules one at
+  a time and keep the screen behaviour.
 - Open questions (REQUIREMENTS.md §5) are unanswered, so the documented defaults apply: INR + configurable GST,
   demo-labelled benchmark data, LLM off by default (Claude adapter first), DXF but not DWG, manual plan/credit
   assignment, synthetic test drawings.
@@ -27,7 +32,10 @@ captured in `docs/REQUIREMENTS.md`. Approved design: `docs/ARCHITECTURE.md`, `do
 - All money maths is deterministic Python using `Decimal` in `backend/engines/`. An LLM never determines costs.
 - No hardcoded business rates. Demo data must be labelled as demo.
 - No fake functionality or dead buttons. Never claim a feature works without testing it.
-- Every tenant table has `organization_id`; every query is org-scoped.
+- Every tenant table has `organization_id`; every query is org-scoped through `ctx.org_id` from `require(...)` in
+  `app/modules/identity/deps.py`. Another tenant's id must return **404** (never 403, so ids can't be probed). Membership
+  and role are re-checked in the database on every request (the token alone is not trusted).
+  `tests/integration/test_tenant_isolation.py` must keep passing. Add every new endpoint to it.
 - One phase at a time: models + migration + API + UI + tests together, then update docs and this file.
 - Git: commits carry only the user's name. **No Claude co-author or attribution lines.**
 
@@ -51,10 +59,13 @@ captured in `docs/REQUIREMENTS.md`. Approved design: `docs/ARCHITECTURE.md`, `do
   `src/features/<domain>`, `src/lib/api.ts` (`apiFetch`, `ApiError`), `src/lib/calculations.ts` (backend engines),
   `src/lib/mutation.ts` (`useAppMutation`: invalidate + toast). Tailwind v4 tokens are in `src/index.css`
   (`navy-50…900`). The Vite dev server proxies `/api` to 127.0.0.1:8000.
-- Demo layer: `src/demo/types.ts` mirrors DATABASE_SCHEMA; `seed.ts` (bump `DEMO_DB_VERSION` when its shape
-  changes); `service.ts` mirrors API_STRUCTURE; `rules.ts` holds the feasibility/plan-template/quality rules (move them
-  to `backend/engines` in Phases 8 and 9). Seeded estimate and quote numbers come from the Python engines and must stay
-  consistent with them.
+- Live API client: `src/lib/api.ts` (in-memory token, one shared refresh on 401, `specruby.session` hint) and
+  `src/lib/backend.ts` (typed endpoints). Session: `src/app/auth.tsx` (permissions come from `/auth/me`).
+- Demo layer (modules without a backend yet): `src/demo/service.ts`. Live RFQs are mirrored into it with `syncRfq`
+  (RfqDetailPage). It never changes RFQ status; screens call `rfqApi.changeStatus`, with `statusPrecondition` checking
+  demo-module preconditions first. Seed ids match `backend/app/cli.py` (`src/demo/ids.ts`). Bump `DEMO_DB_VERSION` when
+  the seed's shape changes. Seeded estimate and quote numbers come from the Python engines. `rules.ts` holds the
+  feasibility, plan-template and quality rules (they move to `backend/engines` in Phases 8 and 9).
 - UI rules: no dead controls (hide what a role can't do), every list has empty/loading/error states, scroll
   containers are `relative overflow-x-auto`, and Cards are `min-w-0` (both prevent page-level horizontal overflow).
   A blank required input never becomes 0. For example, secondary cost is required when the plan has outsourced ops.
@@ -63,8 +74,10 @@ captured in `docs/REQUIREMENTS.md`. Approved design: `docs/ARCHITECTURE.md`, `do
 
 - Backend unit tests: `cd backend && .venv/Scripts/python -m pytest -m "not integration"`
 - Lint/format: `.venv/Scripts/python -m ruff check . && .venv/Scripts/python -m ruff format --check .`
-- Integration (Docker): `docker compose run --rm -e DATABASE_URL=...specruby_test api pytest -m integration`
-  (worker must be running for the Celery round-trip test)
+- Integration (native, against the compose Postgres and Redis): set `DATABASE_URL=...@127.0.0.1:5433/specruby_test`
+  and `REDIS_URL=redis://127.0.0.1:6379/0`, then `pytest -m integration` (45 tests; the worker must run for the Celery
+  test). Tests never flush Redis; they only delete their own keys.
+- Frontend UI tests use `src/test/fakeApi.ts`, which routes fetch to handlers so the real client is exercised.
 - Frontend: `cd frontend && npm run typecheck && npm test && npm run build`
   (on this laptop use `npx vitest run --no-file-parallelism --testTimeout=120000`; RAM and CPU are very tight)
 - Browser tour: run the API natively and `npm run dev`, then `npx playwright test` (375/768/1440 px; fails on console

@@ -11,7 +11,8 @@ import { Card, PageHeader } from "../../components/ui/Card";
 import { DataTable } from "../../components/ui/DataTable";
 import { FilterBar, SearchInput, Select } from "../../components/ui/Form";
 import { ErrorState, Spinner } from "../../components/ui/States";
-import { listCustomers, listRfqs } from "../../demo/service";
+import { rfqApi } from "../../lib/backend";
+import { useCustomers } from "../../lib/queries";
 import { RFQ_STATUSES, type Rfq } from "../../demo/types";
 import { formatDate, humanize } from "../../lib/format";
 import { RfqFormModal } from "./RfqForms";
@@ -22,13 +23,15 @@ export function RfqListPage() {
   const { can } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const rfqs = useQuery({ queryKey: ["rfqs"], queryFn: listRfqs });
-  const customers = useQuery({ queryKey: ["customers"], queryFn: listCustomers });
 
   const q = params.get("q") ?? "";
   const status = params.get("status") ?? "";
   const customer = params.get("customer") ?? "";
   const [createOpen, setCreateOpen] = useState(params.get("new") === "1");
+  // Filtering happens on the server (tenant-scoped); the URL keeps the filters bookmarkable.
+  const rfqs = useQuery({ queryKey: ["rfqs", { q, status, customer }], queryFn: () => rfqApi.list({ q: q.trim(), status, customer_id: customer }) });
+  const all = useQuery({ queryKey: ["rfqs", "count"], queryFn: () => rfqApi.list({ page_size: 1 }) });
+  const customers = useCustomers();
 
   /** Filters live in the URL so a filtered list can be bookmarked and survives navigation. */
   function setParam(key: string, value: string) {
@@ -41,12 +44,7 @@ export function RfqListPage() {
 
   const rows = useMemo(() => {
     const names = new Map((customers.data ?? []).map((c) => [c.id, c.name]));
-    const needle = q.trim().toLowerCase();
-    return (rfqs.data ?? [])
-      .map((r) => ({ ...r, customer: names.get(r.customer_id) ?? "—" }))
-      .filter((r) => !status || r.status === status)
-      .filter((r) => !customer || r.customer_id === customer)
-      .filter((r) => !needle || [r.rfq_number, r.part_name, r.part_number, r.customer].some((v) => v.toLowerCase().includes(needle)));
+    return (rfqs.data?.items ?? []).map((r) => ({ ...r, customer: names.get(r.customer_id) ?? "—" }));
   }, [rfqs.data, customers.data, q, status, customer]);
 
   const columns = useMemo(
@@ -113,9 +111,9 @@ export function RfqListPage() {
             columns={columns}
             caption="RFQs"
             onRowClick={(r) => navigate(`/rfqs/${r.id}`)}
-            emptyTitle={rfqs.data.length ? "No RFQs match these filters" : "No RFQs yet"}
-            emptyDescription={rfqs.data.length ? "Try clearing the filters." : "Create an RFQ when a customer sends you a drawing."}
-            emptyAction={!rfqs.data.length && can("rfq:write") ? <Button onClick={() => setCreateOpen(true)}>New RFQ</Button> : undefined}
+            emptyTitle={all.data?.total ? "No RFQs match these filters" : "No RFQs yet"}
+            emptyDescription={all.data?.total ? "Try clearing the filters." : "Create an RFQ when a customer sends you a drawing."}
+            emptyAction={!all.data?.total && can("rfq:write") ? <Button onClick={() => setCreateOpen(true)}>New RFQ</Button> : undefined}
           />
         )}
       </Card>

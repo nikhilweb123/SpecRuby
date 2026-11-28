@@ -3,21 +3,31 @@
 Manufacturing RFQ automation and cost estimation for SME manufacturers: engineering drawings in,
 cost estimates, feasibility reports, process plans and quotations out.
 
-**Status:** infrastructure (Phase 2) is complete, and the full UI runs in **demo mode**. Every screen works
-against a demo data store in the browser. Cost and quotation maths always run on the real backend `Decimal`
-engines. The persistent backend for each module is delivered phase by phase; see
-[docs/DEVELOPMENT_PHASES.md](docs/DEVELOPMENT_PHASES.md).
+**Status:** Phases 1, 2 and 4 are complete, and the RFQ and customer API is in place. Accounts, organisations,
+roles, invitations, subscriptions, credits, customers, RFQs and the audit log are **live** (PostgreSQL, tenant-isolated).
+The remaining modules still run as browser **demo modules**. See [docs/DEVELOPMENT_PHASES.md](docs/DEVELOPMENT_PHASES.md).
 
-## Demo mode
+## What is live and what is demo
 
-| What | How it works now | Becomes real in |
-|---|---|---|
-| Sign-in, register, roles | Demo accounts in the browser (password `demo123`); role permissions enforced in the UI | Phase 4 (JWT, server-side RBAC) |
-| RFQs, documents, review, plans, feasibility, quality, quotations, masters, users, audit | Browser `localStorage` store, seeded with fictional data labelled "(Demo)" | Phases 5–13 |
-| Piece cost, quotation totals | **Live backend** `POST /api/v1/calculations/*` (Decimal engines) | Already real |
-| Drawing analysis (OCR/PDF/STEP) | Pre-analysed demo RFQs; new RFQs take manual entry (shown as user-entered) | Phase 6 |
+| Area | Status |
+|---|---|
+| Sign-in, registration, password reset, invitations, roles, organisation settings, plans, credits, platform admin | **Live API** (JWT + rotating refresh cookie, server-side permissions) |
+| Customers, RFQs, RFQ status workflow and history, dashboard RFQ figures, audit log | **Live API**, every query scoped to the caller's organisation |
+| Piece cost, assembly cost, quotation totals | **Live API** (`/api/v1/calculations/*`, Decimal engines) |
+| Documents, drawing analysis, process & quality plans, feasibility, estimates, quotations, machines, materials | Browser demo modules (`localStorage`), attached to live RFQ ids; Phases 5–13 make them live |
 
-All demo data is fictional. "Reset demo data" in the top banner restores the original demo company.
+### Demo company
+
+```powershell
+cd backend
+.venv\Scripts\python -m app.cli seed-demo          # add --reset to recreate it (refused in production)
+```
+
+Sign in with `owner@ / admin@ / engineer@ / estimator@ / viewer@ / platform@demo.example.com`; the password for all of
+them is `demo123`. All demo data is fictional. Set `VITE_SHOW_DEMO_ACCOUNTS=false` to hide the account list.
+
+Email delivery isn't configured yet. Password-reset links are written to the API log, and invitation links are
+shown to the admin who creates them (never in production).
 
 | Doc | Contents |
 |---|---|
@@ -77,8 +87,10 @@ or set the variables in your shell. Celery workers are not supported on Windows,
 # Backend unit tests (no services needed)
 cd backend; .venv\Scripts\pytest -m "not integration"
 
-# Backend integration tests (real Postgres/Redis, separate test database)
-docker compose run --rm -e DATABASE_URL=postgresql+psycopg://specruby:<password>@db:5432/specruby_test api pytest -m integration
+# Backend integration tests: auth, roles, tenant isolation, RFQs (real Postgres + Redis, separate test DB)
+$env:DATABASE_URL="postgresql+psycopg://specruby:<password>@127.0.0.1:5433/specruby_test"
+$env:REDIS_URL="redis://127.0.0.1:6379/0"
+cd backend; .venv\Scripts\pytest -m integration          # the Celery round-trip test needs the worker running
 
 # Lint
 cd backend; .venv\Scripts\ruff check .; .venv\Scripts\ruff format --check .

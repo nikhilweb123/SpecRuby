@@ -29,6 +29,19 @@ class Settings(BaseSettings):
     storage_local_path: str = "./storage"
     max_upload_mb: int = Field(default=50, ge=1, le=500)
 
+    # Authentication
+    access_token_minutes: int = Field(default=15, ge=1, le=120)
+    refresh_token_days: int = Field(default=7, ge=1, le=90)
+    login_max_failures: int = Field(default=5, ge=1)
+    login_lockout_minutes: int = Field(default=15, ge=1)
+    auth_rate_limit_per_minute: int = Field(default=20, ge=1)
+    password_reset_minutes: int = Field(default=30, ge=5)
+    invitation_days: int = Field(default=7, ge=1)
+    public_app_url: str = "http://localhost:5173"
+
+    # Platform policy (not per-organisation business rates)
+    referral_credits: int = Field(default=50, ge=0)
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def split_origins(cls, value: object) -> object:

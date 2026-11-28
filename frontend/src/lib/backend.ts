@@ -1,0 +1,178 @@
+/** Typed client for the persistent backend modules (docs/API_STRUCTURE.md). */
+import type { Customer, PartFamily, Rfq, RfqStatus } from "../demo/types";
+import { api, setAccessToken } from "./api";
+
+export type OrgRole = "org_owner" | "org_admin" | "engineer" | "estimator" | "viewer";
+
+export interface OrganizationSettings {
+  gst_pct: string | null;
+  quote_validity_days: number | null;
+  quote_terms: string;
+  default_overhead_pct: string | null;
+  default_margin_pct: string | null;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  legal_name: string;
+  gstin: string;
+  address: string;
+  city: string;
+  currency: string;
+  status: string;
+  referral_code: string;
+  settings: OrganizationSettings;
+}
+
+export interface Me {
+  user: { id: string; email: string; full_name: string; is_platform_admin: boolean };
+  organization: Organization | null;
+  role: OrgRole | null;
+  permissions: string[];
+  memberships: { organization_id: string; organization_name: string; role: OrgRole }[];
+}
+
+export interface Member {
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: OrgRole;
+  status: "active" | "disabled";
+  last_login_at: string | null;
+}
+
+export interface Invitation {
+  id: string;
+  email: string;
+  full_name: string;
+  role: OrgRole;
+  expires_at: string;
+  created_at: string;
+  invite_url: string | null;
+}
+
+export interface Plan {
+  code: string;
+  name: string;
+  monthly_credits: number;
+  max_users: number;
+  max_rfqs_per_month: number;
+  price_per_month: string;
+}
+
+export interface Subscription {
+  plan: Plan;
+  status: string;
+  period_end: string;
+  balance: number;
+  seats_used: number;
+  ledger: { id: string; delta: number; reason: string; note: string; created_at: string }[];
+}
+
+export interface AuditEntry {
+  id: number;
+  created_at: string;
+  actor_name: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  entity_label: string;
+  detail: string;
+}
+
+export interface RfqPage {
+  items: Rfq[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface Dashboard {
+  open_rfqs: number;
+  by_status: Partial<Record<RfqStatus, number>>;
+  due_soon: Rfq[];
+}
+
+export interface AdminOrg {
+  id: string;
+  name: string;
+  city: string;
+  status: string;
+  plan_code: string;
+  balance: number;
+  active_users: number;
+}
+
+export type RfqInput = {
+  customer_id: string;
+  part_name: string;
+  part_number: string;
+  part_revision: string;
+  part_family: PartFamily;
+  quantities: number[];
+  due_date: string;
+  notes: string;
+};
+
+type Token = { access_token: string; expires_in: number };
+const keep = (t: Token) => {
+  setAccessToken(t.access_token);
+  return t;
+};
+
+export const authApi = {
+  login: async (email: string, password: string) => keep(await api.post<Token>("/auth/login", { email, password })),
+  register: async (body: { company: string; city: string; full_name: string; email: string; password: string; referral_code?: string }) =>
+    keep(await api.post<Token>("/auth/register", body)),
+  logout: async () => {
+    try {
+      await api.post("/auth/logout");
+    } finally {
+      setAccessToken(null);
+    }
+  },
+  me: () => api.get<Me>("/auth/me"),
+  switchOrganization: async (organization_id: string) => keep(await api.post<Token>("/auth/switch-organization", { organization_id })),
+  forgotPassword: (email: string) => api.post<{ message: string }>("/auth/password/forgot", { email }),
+  resetPassword: (token: string, password: string) => api.post<null>("/auth/password/reset", { token, password }),
+  previewInvitation: (token: string) =>
+    api.get<{ organization_name: string; email: string; full_name: string; role: OrgRole; existing_user: boolean }>(
+      `/auth/invitations/${encodeURIComponent(token)}`,
+    ),
+  acceptInvitation: async (token: string, password: string, full_name?: string) =>
+    keep(await api.post<Token>("/auth/invitations/accept", { token, password, full_name })),
+};
+
+export const orgApi = {
+  get: () => api.get<Organization>("/organization"),
+  update: (body: Partial<Omit<Organization, "settings">> & { settings?: OrganizationSettings }) => api.patch<Organization>("/organization", body),
+  members: () => api.get<Member[]>("/users"),
+  updateMember: (userId: string, body: { role?: OrgRole; status?: "active" | "disabled" }) => api.patch<Member>(`/users/${userId}`, body),
+  invitations: () => api.get<Invitation[]>("/invitations"),
+  invite: (body: { email: string; full_name: string; role: OrgRole }) => api.post<Invitation>("/invitations", body),
+  revokeInvitation: (id: string) => api.delete(`/invitations/${id}`),
+  subscription: () => api.get<Subscription>("/subscription"),
+  plans: () => api.get<Plan[]>("/plans"),
+  audit: (params?: { entity_type?: string; entity_id?: string }) => api.get<AuditEntry[]>("/audit", params),
+};
+
+export const rfqApi = {
+  list: (params: { status?: string; customer_id?: string; q?: string; page?: number; page_size?: number } = {}) =>
+    api.get<RfqPage>("/rfqs", { page_size: 100, ...params }),
+  get: (id: string) => api.get<Rfq>(`/rfqs/${id}`),
+  create: (body: RfqInput) => api.post<Rfq>("/rfqs", body),
+  update: (id: string, body: Partial<RfqInput>) => api.patch<Rfq>(`/rfqs/${id}`, body),
+  changeStatus: (id: string, to_status: RfqStatus, comment = "") => api.post<Rfq>(`/rfqs/${id}/status`, { to_status, comment }),
+  history: (id: string) =>
+    api.get<{ from_status: string | null; to_status: string; changed_by_name: string; comment: string; created_at: string }[]>(`/rfqs/${id}/history`),
+  dashboard: () => api.get<Dashboard>("/dashboard"),
+  customers: () => api.get<Customer[]>("/customers"),
+  createCustomer: (body: Omit<Customer, "id">) => api.post<Customer>("/customers", body),
+};
+
+export const adminApi = {
+  organizations: () => api.get<AdminOrg[]>("/admin/organizations"),
+  setPlan: (orgId: string, plan_code: string) => api.post<Plan>(`/admin/organizations/${orgId}/plan`, { plan_code }),
+  adjustCredits: (orgId: string, delta: number, note: string) => api.post<null>(`/admin/organizations/${orgId}/credits`, { delta, note }),
+};

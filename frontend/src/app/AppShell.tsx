@@ -15,11 +15,13 @@ import {
   X,
 } from "lucide-react";
 import { type ComponentType, useEffect, useState } from "react";
-import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { ConfirmDialog } from "../components/ui/Modal";
+import { Spinner } from "../components/ui/States";
 import { useToast } from "../components/ui/Toast";
 import { resetDemo } from "../demo/service";
+import { authApi } from "../lib/backend";
 import { cn } from "../lib/format";
 import { type Permission, ROLE_LABELS, useAuth } from "./auth";
 
@@ -110,10 +112,11 @@ function Brand() {
 }
 
 export function AppShell() {
-  const { user, logout } = useAuth();
+  const { user, logout, status, organization, memberships, reload } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -125,14 +128,21 @@ export function AppShell() {
     return () => document.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
 
+  if (status === "loading") return <Spinner label="Restoring your session…" />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
 
   async function doReset() {
     await resetDemo();
     setConfirmReset(false);
-    logout();
-    toast("Demo data restored. Sign in with a demo account.");
+    await queryClient.invalidateQueries();
+    toast("Browser demo modules restored. Accounts, customers and RFQs are unchanged.");
+  }
+
+  async function switchOrganization(orgId: string) {
+    await authApi.switchOrganization(orgId);
     queryClient.clear();
+    await reload();
+    navigate("/");
   }
 
   return (
@@ -164,10 +174,10 @@ export function AppShell() {
 
       <div className="lg:pl-60 print:pl-0">
         <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 print:hidden">
-          <span className="font-semibold">Demo mode.</span> Fictional data stored only in this browser. Cost and quotation
-          maths run on the live backend engine.{" "}
+          <span className="font-semibold">Partly demo.</span> Accounts, customers and RFQs are live. Documents, drawing
+          analysis, plans, feasibility, estimates, quotations and masters are demo modules stored in this browser.{" "}
           <button type="button" onClick={() => setConfirmReset(true)} className="font-medium underline">
-            Reset demo data
+            Reset demo modules
           </button>
         </div>
         <header className="sticky top-0 z-20 flex h-14 print:hidden items-center gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6">
@@ -180,6 +190,26 @@ export function AppShell() {
             <Menu className="h-5 w-5" />
           </button>
           <span className="font-semibold text-navy-900 lg:hidden">SpecRuby</span>
+          {organization && (
+            <div className="hidden min-w-0 md:block">
+              {memberships.length > 1 ? (
+                <select
+                  aria-label="Switch organisation"
+                  value={organization.id}
+                  onChange={(e) => void switchOrganization(e.target.value)}
+                  className="rounded-md border-0 bg-slate-50 py-1 pr-8 pl-2 text-sm font-medium text-slate-800 ring-1 ring-slate-200"
+                >
+                  {memberships.map((m) => (
+                    <option key={m.organization_id} value={m.organization_id}>
+                      {m.organization_name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="truncate text-sm font-medium text-slate-700">{organization.name}</p>
+              )}
+            </div>
+          )}
           <div className="ml-auto flex items-center gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm leading-tight font-medium text-slate-900">{user.full_name}</p>
@@ -190,7 +220,7 @@ export function AppShell() {
             </span>
             <button
               type="button"
-              onClick={logout}
+              onClick={() => void logout()}
               className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900"
             >
               <LogOut className="h-4 w-4" />
@@ -207,9 +237,9 @@ export function AppShell() {
         open={confirmReset}
         onClose={() => setConfirmReset(false)}
         onConfirm={() => void doReset()}
-        title="Reset demo data?"
-        message="All changes made in this browser (RFQs, estimates, quotations, users, settings) are discarded and the original demo company is restored. You will be signed out."
-        confirmLabel="Reset and sign out"
+        title="Reset demo modules?"
+        message="Documents, drawing analysis, plans, feasibility reports, estimates, quotations, machines and materials stored in this browser are restored to the demo data. Live accounts, customers and RFQs are not affected."
+        confirmLabel="Reset demo modules"
         danger
       />
     </div>

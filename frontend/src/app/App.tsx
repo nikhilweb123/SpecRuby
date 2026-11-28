@@ -4,7 +4,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { EmptyState } from "../components/ui/States";
 import { ToastProvider } from "../components/ui/Toast";
 import { AdminPages } from "../features/admin";
-import { ForgotPasswordPage, LoginPage, RegisterPage } from "../features/auth/AuthPages";
+import { AcceptInvitePage, ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from "../features/auth/AuthPages";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { MachinesPage, MaterialsPage } from "../features/masters/MasterPages";
 import { QuotationDetailPage, QuotationListPage } from "../features/quotations/QuotationPages";
@@ -39,6 +39,8 @@ export function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/accept-invite" element={<AcceptInvitePage />} />
       <Route element={<AppShell />}>
         <Route index element={<Home />} />
         <Route path="rfqs" element={<RfqListPage />} />

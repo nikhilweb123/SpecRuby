@@ -15,10 +15,11 @@ extend-exclude = [".venv"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S", "SIM"]
-ignore = ["S101"]  # assert is fine in tests
+ignore = ["S101", "B008"]  # assert is fine in tests; Depends() defaults are FastAPI idiom
 
 [tool.ruff.lint.isort]
 known-third-party = ["alembic"]  # the local alembic/ folder is migrations, not a package
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106"]
+"alembic/versions/**" = ["E501"]  # generated constraint SQL

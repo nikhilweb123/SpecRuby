@@ -1,6 +1,6 @@
 # SpecRuby – Database Schema
 
-Status: **Draft for approval**. PostgreSQL 16, SQLAlchemy 2.0, Alembic migrations.
+Status: Approved. PostgreSQL 16, SQLAlchemy 2.0, Alembic. **Implemented so far (0001–0002):** organizations, users, memberships, invitations, refresh_tokens, password_reset_tokens, plans, subscriptions, credit_ledger, customers, rfqs, rfq_status_history, audit_log.
 
 ## Conventions
 
@@ -74,7 +74,7 @@ Status: **Draft for approval**. PostgreSQL 16, SQLAlchemy 2.0, Alembic migration
 
 **rfqs** [T] — id, organization_id, rfq_number (unique per org), customer_id, part_name, part_number, part_revision, part_family (`shaft|flange|housing|bracket|bush|other`), status, due_date, notes, assigned_to · index(organization_id, status)
 
-**rfq_quantities** [T] — id, rfq_id, quantity, annual_volume
+**rfq_quantities**: *implemented as* `rfqs.quantities INT[]` (sorted, unique, 1–10 values). A separate table is deferred until per-quantity data (annual volume, price breaks) is needed.
 
 **rfq_status_history** [T] — id, rfq_id, from_status, to_status, changed_by, comment
 

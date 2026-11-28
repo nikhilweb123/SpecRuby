@@ -6,15 +6,16 @@ Phase 4 puts them behind authentication; Phase 7 adds stored, versioned estimate
 
 from decimal import Decimal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.core.errors import AppError
+from app.modules.identity.deps import require
 from engines.bom.assembly_cost import BomLine, MissingChildCostsError, calculate_assembly_cost
 from engines.costing.piece_cost import MissingInputsError, calculate_piece_cost
 from engines.quotation.totals import QuoteLineIn, calculate_quote_totals
 
-router = APIRouter(prefix="/calculations", tags=["calculations"])
+router = APIRouter(prefix="/calculations", tags=["calculations"], dependencies=[Depends(require("rfq:read"))])
 
 # Strings or numbers are accepted; JSON numbers are converted via str so no float error creeps in.
 Money = Decimal

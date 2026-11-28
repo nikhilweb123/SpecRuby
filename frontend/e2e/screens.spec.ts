@@ -20,9 +20,17 @@ async function shot(page: Page, name: string, project: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${project}-${name}.png`, fullPage: true });
 }
 
+const RFQ = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** Drop the session the way a real sign-out does: refresh cookie and the local session hint together. */
+async function signOut(page: Page) {
+  await page.context().clearCookies();
+  if (page.url().startsWith("http")) await page.evaluate(() => localStorage.clear());
+}
+
+/** Sign in through the real API with a seeded demo account (`python -m app.cli seed-demo`). */
 async function signIn(page: Page, role: string) {
-  await page.goto("/login");
-  await page.evaluate(() => localStorage.clear());
+  await signOut(page);
   await page.goto("/login");
   await page.getByRole("button", { name: new RegExp(`^${role}`) }).click();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -68,7 +76,7 @@ test("tour every screen without errors or overflow", async ({ page }, info) => {
   }
 
   // RFQ workspace tabs
-  await page.goto("/rfqs/r1");
+  await page.goto(`/rfqs/${RFQ(1)}`);
   for (const [tab, file] of [["Overview", "11-rfq-overview"], ["Documents", "12-rfq-documents"], ["Drawing analysis", "13-rfq-analysis"], ["Process & quality", "14-rfq-planning"], ["Feasibility", "15-rfq-feasibility"], ["Costing", "16-rfq-costing"], ["Quotation", "17-rfq-quotation"]]) {
     await page.getByRole("tab", { name: tab! }).click();
     await expect(page.getByRole("tab", { name: tab! })).toHaveAttribute("aria-selected", "true");
@@ -88,7 +96,7 @@ test("tour every screen without errors or overflow", async ({ page }, info) => {
   await shot(page, "18-costing-result", p);
 
   // Review screen with pending values, and a quotation document
-  await page.goto("/rfqs/r3?tab=analysis");
+  await page.goto(`/rfqs/${RFQ(3)}?tab=analysis`);
   await expect(page.getByText("Engineering review required")).toBeVisible();
   await shot(page, "19-review-pending", p);
   await noHorizontalOverflow(page);
@@ -104,10 +112,33 @@ test("tour every screen without errors or overflow", async ({ page }, info) => {
   await shot(page, "21-new-rfq-modal", p);
   await page.keyboard.press("Escape");
 
-  // Platform admin
+  // Platform admin sees every organisation
   await signIn(page, "Platform admin");
   await expect(page.getByRole("heading", { level: 1, name: "Platform admin" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Demo Precision Components (Demo)" })).toBeVisible();
+  await shot(page, "22-platform-admin", p);
   await noHorizontalOverflow(page);
 
-  expect(errors, `console/page errors:\n${errors.join("\n")}`).toEqual([]);
+  // Tenant isolation, end to end: a newly registered company sees none of the demo company's data
+  await signOut(page);
+  await page.goto("/register");
+  const stamp = `${p}-${Date.now()}`;
+  await page.getByLabel(/Company name/).fill(`Isolation Check ${stamp}`);
+  await page.getByLabel(/^City/).fill("Nashik");
+  await page.getByLabel(/Your full name/).fill("Isolation Tester");
+  await page.getByLabel(/Work email/).fill(`iso-${stamp}@example.com`);
+  await page.getByLabel(/^Password/).fill("isolation-pass-1");
+  await page.getByLabel(/Confirm password/).fill("isolation-pass-1");
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(page.getByText(/Good (morning|afternoon|evening), Isolation/)).toBeVisible();
+  await page.goto("/rfqs");
+  await expect(page.getByText("No RFQs yet")).toBeVisible();
+  await page.goto(`/rfqs/${RFQ(1)}`); // the demo company's RFQ id
+  await expect(page.getByText("RFQ not found")).toBeVisible();
+  await page.goto("/admin/organization");
+  await expect(page.getByText("Starter (Trial)")).toBeVisible();
+
+  // The 404 for the other company's RFQ is intentional; anything else is a real error.
+  const unexpected = errors.filter((e) => !/status of 404/.test(e));
+  expect(unexpected, `console/page errors:\n${unexpected.join("\n")}`).toEqual([]);
 });

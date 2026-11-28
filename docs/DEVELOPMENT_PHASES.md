@@ -1,6 +1,6 @@
 # SpecRuby – Development Phases
 
-Status: Approved. **Phase 1 ✅ · Phase 2 ✅ (2026-11-28)** · Phase 3 ✅ plus the full UI in demo mode (2026-11-28, see below) · next: Phase 4. Each phase ends with: migrations + API + UI + tests passing + docs/CLAUDE.md
+Status: Approved. **Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ (UI in demo mode) · Phase 4 ✅ (2026-11-29)**, plus the Phase 5 customer and RFQ APIs · next: Phase 5 documents. Each phase ends with: migrations + API + UI + tests passing + docs/CLAUDE.md
 updated. A phase is only marked done after its acceptance checks have actually been run.
 
 ## UI-first change (2026-11-28)

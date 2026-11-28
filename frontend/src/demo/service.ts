@@ -1,34 +1,27 @@
 /**
- * Demo service: the same operations the real API exposes (docs/API_STRUCTURE.md), backed by the browser store.
- * Money values are only stored here; they are always computed by the backend engines (see lib/calculations.ts).
+ * Browser demo service for the modules that don't have a backend yet: documents, drawing analysis, process &
+ * quality planning, feasibility, estimates, quotations, machines and materials. Accounts, organisations,
+ * customers and RFQs are live (lib/backend.ts); RFQs are mirrored here with `syncRfq` so these modules can label
+ * and plan against them. Nothing here changes an RFQ's status: the UI calls the API for that.
+ * Money values are only stored here; they are always computed by the backend engines (lib/calculations.ts).
  */
-import {
-  STATUS_TRANSITIONS,
-  evaluateFeasibility,
-  generateQualityItems,
-  templateOperations,
-} from "./rules";
-import { buildSeed } from "./seed";
-import { audit, fail, getDb, newId, replaceDb, resetDemoDb, respond } from "./store";
+import { evaluateFeasibility, generateQualityItems, templateOperations } from "./rules";
+import { audit, fail, getDb, newId, resetDemoDb, respond, save } from "./store";
 import type {
   Characteristic,
   CostInputSources,
   CostInputs,
-  Customer,
   DocumentKind,
   Estimate,
   Machine,
   Material,
   Operation,
-  Organization,
   PieceCostResult,
   QualityItem,
   Quotation,
   QuoteLine,
   Rfq,
   RfqStatus,
-  Role,
-  User,
 } from "./types";
 
 const find = <T extends { id: string }>(list: T[], id: string, what: string): T => {
@@ -36,142 +29,21 @@ const find = <T extends { id: string }>(list: T[], id: string, what: string): T 
   if (!item) throw new Error(`${what} not found`);
   return item;
 };
-const rfqOf = (id: string) => find(getDb().rfqs, id, "RFQ");
-const touch = (rfq: Rfq) => {
-  rfq.updated_at = new Date().toISOString();
-};
+const rfqOf = (id: string) => find(getDb().rfqs, id, "RFQ (open it once so demo modules can see it)");
 
-// ── Auth & users ────────────────────────────────────────────────────────────
-export function authenticate(email: string, password: string): Promise<User> {
-  const user = getDb().users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-  if (!user || user.password !== password) return fail("Incorrect email or password", "INVALID_CREDENTIALS");
-  if (user.status === "disabled") return fail("This account has been disabled", "ACCOUNT_DISABLED");
-  if (user.status === "invited") return fail("This invitation has not been accepted yet", "INVITE_PENDING");
-  user.last_login_at = new Date().toISOString();
-  return respond(user);
-}
-
-/** Creates a new, empty workspace in this browser (replaces the demo company until it is restored). */
-export function registerWorkspace(input: { company: string; city: string; fullName: string; email: string; password: string }) {
-  const seed = buildSeed();
-  const owner: User = { id: newId("u"), email: input.email.trim().toLowerCase(), full_name: input.fullName.trim(), role: "org_owner", status: "active", password: input.password, last_login_at: new Date().toISOString() };
-  replaceDb({
-    ...seed,
-    organization: { ...seed.organization, id: newId("org"), name: input.company.trim(), legal_name: input.company.trim(), gstin: "", address: "", city: input.city.trim(), plan_code: "starter" },
-    users: [owner],
-    credits: [{ id: newId("c"), delta: 200, reason: "plan_grant", note: "Starter plan – monthly credits", created_at: new Date().toISOString() }],
-    customers: [], rfqs: [], documents: [], characteristics: [], findings: [], analysisRuns: [], machines: [], materials: [],
-    processPlans: [], qualityItems: [], feasibility: [], estimates: [], quotations: [], inventory: [],
-    audit: [], sequences: { rfq: 1000, quote: 0 },
-  });
-  audit("create", "organization", input.company, "Workspace registered");
-  return respond(owner);
+// ── RFQ mirror ──────────────────────────────────────────────────────────────
+/** Keep a copy of a live RFQ (from the API) so demo modules can reference it. */
+export function syncRfq(rfq: Rfq): void {
+  const db = getDb();
+  const index = db.rfqs.findIndex((r) => r.id === rfq.id);
+  if (index >= 0) db.rfqs[index] = { ...rfq };
+  else db.rfqs.push({ ...rfq });
+  save();
 }
 
 export function resetDemo() {
   resetDemoDb();
   return respond(true);
-}
-
-export const listUsers = () => respond(getDb().users.filter((u) => u.role !== "platform_admin"));
-
-export function inviteUser(input: { email: string; full_name: string; role: Role }) {
-  const db = getDb();
-  if (db.users.some((u) => u.email.toLowerCase() === input.email.toLowerCase())) return fail("A user with this email already exists", "CONFLICT");
-  const plan = db.plans.find((p) => p.code === db.organization.plan_code);
-  const seats = db.users.filter((u) => u.role !== "platform_admin" && u.status !== "disabled").length;
-  if (plan && seats >= plan.max_users) return fail(`Your ${plan.name} plan allows ${plan.max_users} users`, "PLAN_LIMIT");
-  const user: User = { id: newId("u"), email: input.email.toLowerCase(), full_name: input.full_name, role: input.role, status: "invited", password: "", last_login_at: null };
-  db.users.push(user);
-  audit("invite", "user", user.email, `Invited as ${input.role}`);
-  return respond(user);
-}
-
-export function updateUser(id: string, patch: { role?: Role; status?: User["status"] }) {
-  const db = getDb();
-  const user = find(db.users, id, "User");
-  if (user.role === "org_owner" && (patch.role && patch.role !== "org_owner" || patch.status === "disabled")) {
-    const owners = db.users.filter((u) => u.role === "org_owner" && u.status === "active");
-    if (owners.length <= 1) return fail("The organisation needs at least one active owner", "LAST_OWNER");
-  }
-  Object.assign(user, patch);
-  audit("update", "user", user.email, patch.role ? `Role changed to ${patch.role}` : `Status changed to ${patch.status}`);
-  return respond(user);
-}
-
-// ── Organisation, plans, credits ────────────────────────────────────────────
-export const getOrganization = () => respond(getDb().organization);
-export function updateOrganization(patch: Partial<Organization>) {
-  const db = getDb();
-  Object.assign(db.organization, patch);
-  audit("update", "organization", db.organization.name, "Organisation settings updated");
-  return respond(db.organization);
-}
-export function getSubscription() {
-  const db = getDb();
-  const plan = db.plans.find((p) => p.code === db.organization.plan_code) ?? null;
-  const balance = db.credits.reduce((sum, c) => sum + c.delta, 0);
-  return respond({ plan, plans: db.plans, balance, ledger: [...db.credits].reverse() });
-}
-export function adminSetPlan(planCode: string) {
-  const db = getDb();
-  db.organization.plan_code = planCode;
-  audit("update", "subscription", db.organization.name, `Plan set to ${planCode} by platform admin`);
-  return respond(true);
-}
-export function adminAdjustCredits(delta: number, note: string) {
-  const db = getDb();
-  if (!Number.isInteger(delta) || delta === 0) return fail("Enter a whole, non-zero number of credits", "INVALID");
-  db.credits.push({ id: newId("c"), delta, reason: "admin_adjust", note, created_at: new Date().toISOString() });
-  audit("adjust", "credits", db.organization.name, `${delta > 0 ? "+" : ""}${delta} credits: ${note}`);
-  return respond(true);
-}
-
-// ── Customers ───────────────────────────────────────────────────────────────
-export const listCustomers = () => respond(getDb().customers);
-export function createCustomer(input: Omit<Customer, "id">) {
-  const db = getDb();
-  if (db.customers.some((c) => c.code.toLowerCase() === input.code.toLowerCase())) return fail("Customer code already in use", "CONFLICT");
-  const customer = { ...input, id: newId("cu") };
-  db.customers.push(customer);
-  audit("create", "customer", customer.name, "Customer created");
-  return respond(customer);
-}
-
-// ── RFQs ────────────────────────────────────────────────────────────────────
-export const listRfqs = () => respond([...getDb().rfqs].sort((a, b) => b.created_at.localeCompare(a.created_at)));
-export const getRfq = (id: string) => respond(rfqOf(id));
-
-export function createRfq(input: Pick<Rfq, "customer_id" | "part_name" | "part_number" | "part_revision" | "part_family" | "quantities" | "due_date" | "notes">) {
-  const db = getDb();
-  db.sequences.rfq += 1;
-  const now = new Date().toISOString();
-  const rfq: Rfq = { ...input, id: newId("r"), rfq_number: `RFQ-${db.sequences.rfq}`, status: "draft", assigned_to: null, created_at: now, updated_at: now };
-  db.rfqs.push(rfq);
-  audit("create", "rfq", rfq.rfq_number, `Created RFQ for ${rfq.part_name} ${rfq.part_number}`);
-  return respond(rfq);
-}
-
-export function updateRfq(id: string, patch: Partial<Pick<Rfq, "part_name" | "part_number" | "part_revision" | "part_family" | "quantities" | "due_date" | "notes" | "assigned_to">>) {
-  const rfq = rfqOf(id);
-  Object.assign(rfq, patch);
-  touch(rfq);
-  audit("update", "rfq", rfq.rfq_number, "RFQ details updated");
-  return respond(rfq);
-}
-
-export function changeRfqStatus(id: string, to: RfqStatus) {
-  const rfq = rfqOf(id);
-  if (!STATUS_TRANSITIONS[rfq.status].includes(to)) return fail(`Cannot move from ${rfq.status} to ${to}`, "INVALID_TRANSITION");
-  const db = getDb();
-  if (to === "costed" && !db.estimates.some((e) => e.rfq_id === id)) return fail("Save a cost estimate before marking the RFQ as costed", "PRECONDITION");
-  if (to === "approved" && !db.estimates.some((e) => e.rfq_id === id && e.status === "approved")) return fail("An engineer must approve an estimate first", "PRECONDITION");
-  if (to === "quoted" && !db.quotations.some((q) => q.rfq_id === id && q.status !== "draft")) return fail("Send a quotation before marking the RFQ as quoted", "PRECONDITION");
-  const from = rfq.status;
-  rfq.status = to;
-  touch(rfq);
-  audit("status", "rfq", rfq.rfq_number, `Status ${from} → ${to}`);
-  return respond(rfq);
 }
 
 // ── Documents ───────────────────────────────────────────────────────────────
@@ -183,8 +55,6 @@ export function addDocument(rfqId: string, file: { name: string; size: number; t
   const existing = db.documents.filter((d) => d.rfq_id === rfqId && d.filename === file.name);
   const doc = { id: newId("d"), rfq_id: rfqId, kind, filename: file.name, content_type: file.type || "application/octet-stream", size_bytes: file.size, revision: existing.length + 1, uploaded_by: uploadedBy, uploaded_at: new Date().toISOString() };
   db.documents.push(doc);
-  if (rfq.status === "draft" && kind.startsWith("drawing")) rfq.status = "in_analysis";
-  touch(rfq);
   audit("upload", "document", rfq.rfq_number, `Uploaded ${file.name} (rev ${doc.revision})`);
   return respond(doc);
 }
@@ -399,8 +269,6 @@ export function saveEstimate(rfqId: string, inputs: CostInputs, sources: CostInp
   const estimate: Estimate = { id: newId("e"), rfq_id: rfqId, version, status: "draft", inputs, input_sources: sources, result, created_by: author, created_at: new Date().toISOString(), approved_by: null };
   db.estimates.push(estimate);
   const rfq = rfqOf(rfqId);
-  if (["draft", "in_analysis", "in_review"].includes(rfq.status)) rfq.status = "costed";
-  touch(rfq);
   audit("create", "estimate", `${rfq.rfq_number} v${version}`, `Estimate saved: ₹${result.price_per_piece} per piece`);
   return respond(estimate);
 }
@@ -412,8 +280,6 @@ export function approveEstimate(id: string, approver: string) {
   estimate.status = "approved";
   estimate.approved_by = approver;
   const rfq = rfqOf(estimate.rfq_id);
-  if (rfq.status === "costed") rfq.status = "approved";
-  touch(rfq);
   audit("approve", "estimate", `${rfq.rfq_number} v${estimate.version}`, `Approved estimate: ₹${estimate.result.price_per_piece} per piece`);
   return respond(estimate);
 }
@@ -440,14 +306,7 @@ export function setQuotationStatus(id: string, status: Quotation["status"]) {
   const allowed: Record<Quotation["status"], Quotation["status"][]> = { draft: ["sent"], sent: ["accepted", "rejected", "expired"], accepted: [], rejected: [], expired: [] };
   if (!allowed[quote.status].includes(status)) return fail(`Cannot change a ${quote.status} quotation to ${status}`, "INVALID_TRANSITION");
   quote.status = status;
-  const rfq = rfqOf(quote.rfq_id);
-  if (status === "sent") {
-    quote.sent_at = new Date().toISOString();
-    if (rfq.status === "approved") rfq.status = "quoted";
-  }
-  if (status === "accepted" && rfq.status === "quoted") rfq.status = "won";
-  if (status === "rejected" && rfq.status === "quoted") rfq.status = "lost";
-  touch(rfq);
+  if (status === "sent") quote.sent_at = new Date().toISOString();
   audit("status", "quotation", `${quote.quote_number} R${quote.revision}`, `Quotation ${status}`);
   return respond(quote);
 }
@@ -470,35 +329,33 @@ export function updateDraftQuotation(id: string, patch: Pick<Quotation, "terms" 
   return respond(quote);
 }
 
-// ── Dashboard & audit ───────────────────────────────────────────────────────
-export function getDashboard() {
+// ── Demo-module statistics (RFQ counts come from the API dashboard) ────────
+export function getDemoStats() {
   const db = getDb();
-  const open = db.rfqs.filter((r) => !["won", "lost", "cancelled"].includes(r.status));
-  const pendingReview = db.characteristics.filter((c) => c.review_status === "pending").length;
-  const pendingApprovals =
-    db.estimates.filter((e) => e.status === "draft").length +
-    db.processPlans.filter((p) => p.status === "draft").length +
-    db.feasibility.filter((f) => f.status === "draft").length;
   const decided = db.quotations.filter((q) => q.status === "accepted" || q.status === "rejected");
   const won = decided.filter((q) => q.status === "accepted").length;
-  const byStatus = Object.fromEntries(db.rfqs.reduce((m, r) => m.set(r.status, (m.get(r.status) ?? 0) + 1), new Map<string, number>()));
   return respond({
-    openRfqs: open.length,
-    pendingReview,
-    pendingApprovals,
-    quotesSent: db.quotations.filter((q) => q.status !== "draft").length,
+    pendingReview: db.characteristics.filter((c) => c.review_status === "pending").length,
+    pendingApprovals:
+      db.estimates.filter((e) => e.status === "draft").length +
+      db.processPlans.filter((p) => p.status === "draft").length +
+      db.feasibility.filter((f) => f.status === "draft").length,
     winRate: decided.length ? Math.round((won / decided.length) * 100) : null,
     decidedQuotes: decided.length,
-    byStatus,
-    dueSoon: open.filter((r) => r.due_date).sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 5),
-    recentActivity: db.audit.slice(0, 8),
     openFindings: db.findings.filter((f) => f.status === "open").length,
   });
 }
 
-export const listAudit = () => respond(getDb().audit);
-
-export function getLookups() {
+/** Whether demo-module data satisfies the precondition for moving an RFQ to `to` (the API enforces the graph). */
+export function statusPrecondition(rfqId: string, to: RfqStatus): string | null {
   const db = getDb();
-  return respond({ customers: db.customers, users: db.users, machines: db.machines, materials: db.materials, organization: db.organization });
+  if (to === "costed" && !db.estimates.some((e) => e.rfq_id === rfqId)) return "Save a cost estimate before marking the RFQ as costed";
+  if (to === "approved" && !db.estimates.some((e) => e.rfq_id === rfqId && e.status === "approved")) return "An engineer must approve an estimate first";
+  if (to === "quoted" && !db.quotations.some((q) => q.rfq_id === rfqId && q.status !== "draft")) return "Send a quotation before marking the RFQ as quoted";
+  return null;
+}
+
+export function getMasters() {
+  const db = getDb();
+  return respond({ machines: db.machines, materials: db.materials });
 }

@@ -9,11 +9,12 @@ import { Button } from "../../components/ui/Button";
 import { Card, CardBody, CardHeader } from "../../components/ui/Card";
 import { Field, Input, Textarea } from "../../components/ui/Form";
 import { Alert, EmptyState, ErrorState, Spinner } from "../../components/ui/States";
-import { createQuotation, getLookups, listEstimates, listQuotations } from "../../demo/service";
+import { createQuotation, listEstimates, listQuotations } from "../../demo/service";
 import type { Rfq } from "../../demo/types";
 import { type QuoteTotals, calculateQuoteTotals } from "../../lib/calculations";
 import { formatDate, formatMoney } from "../../lib/format";
 import { useAppMutation } from "../../lib/mutation";
+import { useCustomers, useOrganization } from "../../lib/queries";
 
 interface LineDraft {
   description: string;
@@ -26,9 +27,9 @@ export function QuotationTab({ rfq }: { rfq: Rfq }) {
   const navigate = useNavigate();
   const quotes = useQuery({ queryKey: ["quotations"], queryFn: listQuotations });
   const estimates = useQuery({ queryKey: ["estimates", rfq.id], queryFn: () => listEstimates(rfq.id) });
-  const lookups = useQuery({ queryKey: ["lookups"], queryFn: getLookups });
+  const customers = useCustomers();
   const approved = estimates.data?.find((e) => e.status === "approved");
-  const org = lookups.data?.organization;
+  const org = useOrganization();
 
   const [lines, setLines] = useState<LineDraft[]>([]);
   const [taxPct, setTaxPct] = useState("");
@@ -39,12 +40,12 @@ export function QuotationTab({ rfq }: { rfq: Rfq }) {
   const [calculating, setCalculating] = useState(false);
 
   useEffect(() => {
-    if (!approved || !org) return;
+    if (!approved) return;
     setLines([{ description: `${rfq.part_name} ${rfq.part_number} Rev ${rfq.part_revision}`, quantity: String(approved.inputs.batch_quantity), unit_price: approved.result.price_per_piece }]);
-    setTaxPct(org.gst_pct);
-    setTerms(org.quote_terms);
+    setTaxPct(org.settings.gst_pct ?? "");
+    setTerms(org.settings.quote_terms);
     const d = new Date();
-    d.setDate(d.getDate() + org.quote_validity_days);
+    d.setDate(d.getDate() + (org.settings.quote_validity_days ?? 30));
     setValidUntil(d.toISOString().slice(0, 10));
     setTotals(null);
   }, [approved, org, rfq]);
@@ -83,7 +84,7 @@ export function QuotationTab({ rfq }: { rfq: Rfq }) {
     setTotals(null);
   };
 
-  if (quotes.isPending || estimates.isPending || lookups.isPending) return <Spinner />;
+  if (quotes.isPending || estimates.isPending || customers.isPending) return <Spinner />;
   const rfqQuotes = (quotes.data ?? []).filter((q) => q.rfq_id === rfq.id);
   const linesValid = lines.length > 0 && lines.every((l) => l.description.trim() && Number.isInteger(Number(l.quantity)) && Number(l.quantity) > 0 && l.unit_price !== "" && Number(l.unit_price) >= 0);
 
@@ -146,7 +147,7 @@ export function QuotationTab({ rfq }: { rfq: Rfq }) {
                     <p className="mb-1 font-medium text-slate-700">Format</p>
                     <p className="text-slate-600">
                       Company format
-                      {lookups.data?.customers.find((c) => c.id === rfq.customer_id)?.is_premium && " (customer-specific templates arrive with Phase 11)"}
+                      {customers.data?.find((c) => c.id === rfq.customer_id)?.is_premium && " (customer-specific templates arrive with Phase 11)"}
                     </p>
                   </div>
                 </div>

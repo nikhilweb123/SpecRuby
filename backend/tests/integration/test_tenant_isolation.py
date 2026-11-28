@@ -1,0 +1,149 @@
+"""Cross-organisation isolation: a member of organisation B must not be able to read, change, link to or
+even detect organisation A's data, through any endpoint, with any role, or with a tampered token."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import jwt
+import pytest
+
+from app.core.config import get_settings
+from tests.integration.conftest import make_customer, make_rfq
+
+pytestmark = pytest.mark.integration
+API = "/api/v1"
+
+
+@pytest.fixture
+def two_orgs(register, invite_member):
+    a_owner = register(company="Org A")
+    a_customer = make_customer(a_owner, "AAA", "A's Customer")
+    a_rfq = make_rfq(a_owner, a_customer["id"], part_name="Secret A part")
+    a_invitation = a_owner.post(
+        f"{API}/invitations", json={"email": "pending-a@example.com", "full_name": "Pending A", "role": "viewer"}
+    ).json()
+    a_user_id = a_owner.get(f"{API}/auth/me").json()["user"]["id"]
+    a_org_id = a_owner.get(f"{API}/auth/me").json()["organization"]["id"]
+
+    b_owner = register(company="Org B")
+    b_customer = make_customer(b_owner, "BBB", "B's Customer")
+    b_rfq = make_rfq(b_owner, b_customer["id"])
+    b_viewer = invite_member(b_owner, "viewer")
+    return {
+        "a_owner": a_owner,
+        "a_customer": a_customer,
+        "a_rfq": a_rfq,
+        "a_invitation": a_invitation,
+        "a_user_id": a_user_id,
+        "a_org_id": a_org_id,
+        "b_owner": b_owner,
+        "b_viewer": b_viewer,
+        "b_rfq": b_rfq,
+        "b_customer": b_customer,
+    }
+
+
+@pytest.mark.parametrize("who", ["b_owner", "b_viewer"])
+def test_other_org_rfq_and_customer_are_not_found(two_orgs, who):
+    s, a_rfq, a_cust = two_orgs[who], two_orgs["a_rfq"], two_orgs["a_customer"]
+    for method, url, body in [
+        ("get", f"/rfqs/{a_rfq['id']}", None),
+        ("get", f"/rfqs/{a_rfq['id']}/history", None),
+        ("patch", f"/rfqs/{a_rfq['id']}", {"notes": "hijack"}),
+        ("post", f"/rfqs/{a_rfq['id']}/status", {"to_status": "cancelled"}),
+        ("get", f"/customers/{a_cust['id']}", None),
+        ("patch", f"/customers/{a_cust['id']}", {"name": "Hijacked"}),
+    ]:
+        r = getattr(s, method)(f"{API}{url}", **({"json": body} if body else {}))
+        # 404, not 403: B can't even learn that A's ids exist. (A viewer's writes are refused by role first.)
+        expected = 403 if who == "b_viewer" and method != "get" else 404
+        assert r.status_code == expected, (method, url, r.text)
+    a = two_orgs["a_owner"]
+    assert a.get(f"{API}/rfqs/{a_rfq['id']}").json()["notes"] == ""  # untouched
+    assert a.get(f"{API}/rfqs/{a_rfq['id']}").json()["status"] == "draft"
+    assert a.get(f"{API}/customers/{a_cust['id']}").json()["name"] == "A's Customer"
+
+
+def test_lists_search_and_dashboard_only_show_own_data(two_orgs):
+    b = two_orgs["b_owner"]
+    rfqs = b.get(f"{API}/rfqs", params={"page_size": 100}).json()
+    assert rfqs["total"] == 1 and rfqs["items"][0]["id"] == two_orgs["b_rfq"]["id"]
+    assert b.get(f"{API}/rfqs", params={"q": "Secret A"}).json()["total"] == 0
+    assert b.get(f"{API}/rfqs", params={"customer_id": two_orgs["a_customer"]["id"]}).json()["total"] == 0
+    assert [c["code"] for c in b.get(f"{API}/customers").json()] == ["BBB"]
+    assert b.get(f"{API}/dashboard").json()["open_rfqs"] == 1
+    emails = {u["email"] for u in b.get(f"{API}/users").json()}
+    assert all("pending-a" not in e for e in emails) and len(emails) == 2
+    assert two_orgs["a_invitation"]["id"] not in {i["id"] for i in b.get(f"{API}/invitations").json()}
+    audit = b.get(f"{API}/audit").json()
+    assert audit  # B has its own entries...
+    labels = {a["entity_label"] for a in audit}
+    assert labels.isdisjoint({"Org A", "A's Customer", "pending-a@example.com"})  # ...and none of A's
+    assert two_orgs["a_rfq"]["id"] not in {str(a["entity_id"]) for a in audit}
+    assert b.get(f"{API}/subscription").json()["balance"] == 200
+
+
+def test_cannot_link_or_manage_across_orgs(two_orgs):
+    b = two_orgs["b_owner"]
+    linked = b.post(
+        f"{API}/rfqs",
+        json={
+            "customer_id": two_orgs["a_customer"]["id"],
+            "part_name": "Sneaky",
+            "part_number": "X",
+            "quantities": [1],
+            "due_date": "2026-12-31",
+        },
+    )
+    assert linked.status_code == 404 and linked.json()["error"]["code"] == "CUSTOMER_NOT_FOUND"
+    assign = b.patch(f"{API}/rfqs/{two_orgs['b_rfq']['id']}", json={"assigned_to": two_orgs["a_user_id"]})
+    assert assign.status_code == 422 and assign.json()["error"]["code"] == "INVALID_ASSIGNEE"
+    assert b.patch(f"{API}/users/{two_orgs['a_user_id']}", json={"role": "viewer"}).status_code == 404
+    assert b.delete(f"{API}/invitations/{two_orgs['a_invitation']['id']}").status_code == 404
+    assert two_orgs["a_owner"].get(f"{API}/invitations").json()[0]["id"] == two_orgs["a_invitation"]["id"]
+
+
+def test_cannot_enter_another_org(two_orgs, new_client):
+    b = two_orgs["b_owner"]
+    assert b.post(f"{API}/auth/switch-organization", json={"organization_id": two_orgs["a_org_id"]}).status_code == 403
+    me = b.get(f"{API}/auth/me").json()
+    c = new_client()
+    r = c.post(
+        f"{API}/auth/login",
+        json={"email": me["user"]["email"], "password": "correct-horse-9", "organization_id": two_orgs["a_org_id"]},
+    )
+    assert r.status_code == 403
+
+
+def test_tampered_tokens_are_rejected(two_orgs, new_client):
+    b_me = two_orgs["b_owner"].get(f"{API}/auth/me").json()
+    now = datetime.now(UTC)
+    claims = {
+        "sub": b_me["user"]["id"],
+        "org": two_orgs["a_org_id"],
+        "iat": now,
+        "exp": now + timedelta(minutes=5),
+        "typ": "access",
+    }
+    c = new_client()
+    # 1. Signed with the wrong key.
+    forged = jwt.encode(claims, "x" * 40, algorithm="HS256")
+    assert c.get(f"{API}/rfqs", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
+    # 2. Correctly signed (e.g. leaked key) but B's user has no membership in A: membership is re-checked in the DB.
+    valid_sig = jwt.encode(claims, get_settings().secret_key, algorithm="HS256")
+    r = c.get(f"{API}/rfqs", headers={"Authorization": f"Bearer {valid_sig}"})
+    assert r.status_code == 401 and r.json()["error"]["code"] == "MEMBERSHIP_REVOKED"
+    # 3. Unsigned ("alg: none") token.
+    unsigned = jwt.encode(claims, None, algorithm="none")
+    assert c.get(f"{API}/rfqs", headers={"Authorization": f"Bearer {unsigned}"}).status_code == 401
+    # 4. Expired token.
+    expired = jwt.encode(
+        {**claims, "org": None, "exp": now - timedelta(seconds=1)}, get_settings().secret_key, algorithm="HS256"
+    )
+    assert c.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {expired}"}).status_code == 401
+
+
+def test_random_ids_are_not_found(two_orgs):
+    b = two_orgs["b_owner"]
+    assert b.get(f"{API}/rfqs/{uuid.uuid4()}").status_code == 404
+    assert b.get(f"{API}/rfqs/not-a-uuid").status_code == 422

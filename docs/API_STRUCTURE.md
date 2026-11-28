@@ -1,6 +1,6 @@
 # SpecRuby – API Structure
 
-Status: **Draft for approval**. REST, JSON, base path `/api/v1`. OpenAPI docs at `/api/docs` (disabled in production).
+Status: Approved. **Implemented:** Auth, Organization & users, Invitations, Subscription & credits (`/plans`, `/subscription`), Customers, RFQs (+ status, history), `/dashboard` (RFQ figures), `/audit`, Platform admin (`/admin/organizations`, plan, credits), Calculations. The other groups are still planned. REST, JSON, base path `/api/v1`. OpenAPI docs at `/api/docs` (disabled in production).
 
 ## Conventions
 
@@ -20,8 +20,10 @@ Status: **Draft for approval**. REST, JSON, base path `/api/v1`. OpenAPI docs at
 | Method | Path | Purpose | Who |
 |---|---|---|---|
 | POST | /auth/register | Create organization + owner | public |
-| POST | /auth/login | Issue access + refresh | public (rate-limited) |
-| POST | /auth/refresh | Rotate refresh, new access | cookie |
+| POST | /auth/login | Issue access + refresh; lockout after 5 failures | public (rate-limited) |
+| GET | /auth/invitations/{token} | Preview an invitation | public (rate-limited) |
+| POST | /auth/invitations/accept | Accept (new user sets a password; an existing user confirms theirs) | public (rate-limited) |
+| POST | /auth/refresh | Rotate refresh, new access; reusing a rotated token revokes the family | cookie (not IP-limited) |
 | POST | /auth/logout | Revoke refresh family | any |
 | POST | /auth/password/forgot · /auth/password/reset | Reset flow | public |
 | GET | /auth/me | Current user, memberships, permissions | any |

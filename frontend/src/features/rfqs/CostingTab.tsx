@@ -8,12 +8,14 @@ import { Button } from "../../components/ui/Button";
 import { Card, CardBody, CardHeader } from "../../components/ui/Card";
 import { Field, Input, Select } from "../../components/ui/Form";
 import { Alert, EmptyState, ErrorState, Spinner } from "../../components/ui/States";
-import { approveEstimate, getAnalysis, getLookups, getPlanning, listEstimates, saveEstimate } from "../../demo/service";
+import { approveEstimate, getAnalysis, getPlanning, listEstimates, saveEstimate } from "../../demo/service";
 import type { CostInputSources, CostInputs, Estimate, PieceCostResult, Rfq } from "../../demo/types";
 import { ApiError } from "../../lib/api";
 import { calculatePieceCost } from "../../lib/calculations";
 import { formatDateTime, formatMoney, humanize } from "../../lib/format";
+import { rfqApi } from "../../lib/backend";
 import { useAppMutation } from "../../lib/mutation";
+import { useMasters, useOrganization } from "../../lib/queries";
 
 type FormValues = Omit<CostInputs, "batch_quantity"> & { batch_quantity: string };
 
@@ -60,7 +62,8 @@ function Breakdown({ result }: { result: PieceCostResult }) {
 export function CostingTab({ rfq }: { rfq: Rfq }) {
   const { can } = useAuth();
   const user = useUser();
-  const lookups = useQuery({ queryKey: ["lookups"], queryFn: getLookups });
+  const lookups = useMasters();
+  const organization = useOrganization();
   const analysis = useQuery({ queryKey: ["analysis", rfq.id], queryFn: () => getAnalysis(rfq.id) });
   const planning = useQuery({ queryKey: ["planning", rfq.id], queryFn: () => getPlanning(rfq.id) });
   const estimates = useQuery({ queryKey: ["estimates", rfq.id], queryFn: () => listEstimates(rfq.id) });
@@ -113,21 +116,35 @@ export function CostingTab({ rfq }: { rfq: Rfq }) {
         src.setup_time_hours = `Process plan v${plan.version} · Σ setup ${setup} min`;
       }
     }
-    values.overhead_pct = lookups.data.organization.default_overhead_pct;
-    values.margin_pct = lookups.data.organization.default_margin_pct;
-    src.overhead_pct = "Organisation cost settings";
-    src.margin_pct = "Organisation cost settings";
+    // Defaults come from organisation settings; if none are set they stay blank (never assumed).
+    if (organization.settings.default_overhead_pct) {
+      values.overhead_pct = organization.settings.default_overhead_pct;
+      src.overhead_pct = "Organisation cost settings";
+    }
+    if (organization.settings.default_margin_pct) {
+      values.margin_pct = organization.settings.default_margin_pct;
+      src.margin_pct = "Organisation cost settings";
+    }
     return { values, src };
-  }, [lookups.data, analysis.data, planning.data, rfq.quantities]);
+  }, [lookups.data, analysis.data, planning.data, rfq.quantities, organization.settings]);
 
   const save = useAppMutation(
-    () => {
+    async () => {
       const inputs: CostInputs = { ...form, batch_quantity: Number(form.batch_quantity) };
-      return saveEstimate(rfq.id, inputs, sources, result!, user.full_name);
+      const estimate = await saveEstimate(rfq.id, inputs, sources, result!, user.full_name);
+      if (rfq.status === "in_review") await rfqApi.changeStatus(rfq.id, "costed", `Estimate v${estimate.version} saved`);
+      return estimate;
     },
     { success: (e) => `Estimate v${e.version} saved. An engineer must approve it before quoting.`, onSuccess: () => setResult(null) },
   );
-  const approve = useAppMutation((id: string) => approveEstimate(id, user.full_name), { success: (e) => `Estimate v${e.version} approved` });
+  const approve = useAppMutation(
+    async (id: string) => {
+      const estimate = await approveEstimate(id, user.full_name);
+      if (rfq.status === "costed") await rfqApi.changeStatus(rfq.id, "approved", `Estimate v${estimate.version} approved`);
+      return estimate;
+    },
+    { success: (e) => `Estimate v${e.version} approved` },
+  );
 
   if (lookups.isPending || analysis.isPending || planning.isPending || estimates.isPending) return <Spinner />;
 

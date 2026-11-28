@@ -1,12 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/Button";
 import { Checkbox, Field, Input, Select, Textarea } from "../../components/ui/Form";
 import { Modal } from "../../components/ui/Modal";
-import { createCustomer, createRfq, listCustomers, updateRfq } from "../../demo/service";
+import { rfqApi } from "../../lib/backend";
 import type { Customer, PartFamily, Rfq } from "../../demo/types";
 import { useAppMutation } from "../../lib/mutation";
+import { useCustomers } from "../../lib/queries";
 
 export const PART_FAMILIES: { value: PartFamily; label: string }[] = [
   { value: "shaft", label: "Shaft" },
@@ -29,7 +29,7 @@ export function CustomerModal({ open, onClose, onCreated }: { open: boolean; onC
   const empty = { name: "", code: "", city: "", contact_name: "", contact_email: "", is_premium: false };
   const [form, setForm] = useState(empty);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const mutation = useAppMutation(createCustomer, {
+  const mutation = useAppMutation(rfqApi.createCustomer, {
     success: (c) => `Customer ${c.name} added`,
     onSuccess: (c) => {
       onCreated(c);
@@ -94,7 +94,7 @@ function toForm(rfq?: Rfq): RfqFormValues {
 
 /** Create (no rfq) or edit (rfq given) an RFQ. */
 export function RfqFormModal({ open, onClose, rfq, onSaved }: { open: boolean; onClose: () => void; rfq?: Rfq; onSaved?: (rfq: Rfq) => void }) {
-  const customers = useQuery({ queryKey: ["customers"], queryFn: listCustomers });
+  const customers = useCustomers();
   const [form, setForm] = useState<RfqFormValues>(() => toForm(rfq));
   const [errors, setErrors] = useState<Partial<Record<keyof RfqFormValues, string>>>({});
   const [customerOpen, setCustomerOpen] = useState(false);
@@ -109,7 +109,7 @@ export function RfqFormModal({ open, onClose, rfq, onSaved }: { open: boolean; o
   const mutation = useAppMutation(
     (values: RfqFormValues) => {
       const payload = { ...values, quantities: parseQuantities(values.quantities) ?? [] };
-      return rfq ? updateRfq(rfq.id, payload) : createRfq(payload);
+      return rfq ? rfqApi.update(rfq.id, payload) : rfqApi.create(payload);
     },
     {
       success: (r) => (rfq ? "RFQ updated" : `${r.rfq_number} created`),

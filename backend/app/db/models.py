@@ -1,9 +1,9 @@
-"""Import every module's models here so Base.metadata is complete for Alembic.
-
-No domain tables exist yet (Phase 2). Phase 4 onwards adds imports such as:
-    from app.modules.auth import models as _auth  # noqa: F401
-"""
+"""Import every module's models here so Base.metadata is complete for Alembic."""
 
 from app.db.base import Base
+from app.modules.audit import models as _audit  # noqa: F401
+from app.modules.identity import models as _identity  # noqa: F401
+from app.modules.rfqs import models as _rfqs  # noqa: F401
+from app.modules.subscriptions import models as _subscriptions  # noqa: F401
 
 __all__ = ["Base"]

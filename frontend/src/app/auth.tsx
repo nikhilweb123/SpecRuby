@@ -1,12 +1,14 @@
-/** Demo authentication: sessions live in localStorage. Real JWT auth replaces this in Phase 4. */
+/** Session state backed by the real API (JWT access token in memory + httpOnly refresh cookie). */
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, createContext, useCallback, useContext, useMemo, useState } from "react";
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import * as service from "../demo/service";
-import { getDb, setActor } from "../demo/store";
-import type { Role, User } from "../demo/types";
+import { setActor } from "../demo/store";
+import type { Role } from "../demo/types";
+import { hasSessionHint, refreshSession, setSessionLostHandler } from "../lib/api";
+import { type Me, type Organization, authApi } from "../lib/backend";
 
 export type Permission =
+  | "rfq:read"
   | "rfq:write"
   | "analysis:review"
   | "engineering:approve"
@@ -17,15 +19,6 @@ export type Permission =
   | "audit:view"
   | "platform:admin";
 
-const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
-  platform_admin: ["platform:admin", "audit:view"],
-  org_owner: ["rfq:write", "analysis:review", "engineering:approve", "quote:write", "masters:write", "users:manage", "org:manage", "audit:view"],
-  org_admin: ["rfq:write", "quote:write", "masters:write", "users:manage", "org:manage", "audit:view"],
-  engineer: ["rfq:write", "analysis:review", "engineering:approve", "quote:write"],
-  estimator: ["rfq:write", "quote:write"],
-  viewer: [],
-};
-
 export const ROLE_LABELS: Record<Role, string> = {
   platform_admin: "Platform admin",
   org_owner: "Owner",
@@ -35,53 +28,100 @@ export const ROLE_LABELS: Record<Role, string> = {
   viewer: "Viewer",
 };
 
-const SESSION_KEY = "specruby.demo.session";
+export interface SessionUser {
+  id: string;
+  email: string;
+  full_name: string;
+  role: Role;
+}
 
 interface AuthValue {
-  user: User | null;
+  status: "loading" | "ready";
+  user: SessionUser | null;
+  organization: Organization | null;
+  memberships: Me["memberships"];
   can: (permission: Permission) => boolean;
-  login: (email: string, password: string) => Promise<User>;
-  register: (input: Parameters<typeof service.registerWorkspace>[0]) => Promise<User>;
-  logout: () => void;
+  login: (email: string, password: string) => Promise<SessionUser>;
+  register: (input: Parameters<typeof authApi.register>[0]) => Promise<SessionUser>;
+  /** Re-read /auth/me (after accepting an invitation, switching organisation, or changing org settings). */
+  reload: () => Promise<SessionUser | null>;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
 
-function restoreSession(): User | null {
-  const id = localStorage.getItem(SESSION_KEY);
-  if (!id) return null;
-  const user = getDb().users.find((u) => u.id === id && u.status === "active") ?? null;
-  if (user) setActor(user.full_name);
-  return user;
+function toUser(me: Me): SessionUser {
+  const role: Role = me.role ?? (me.user.is_platform_admin ? "platform_admin" : "viewer");
+  return { id: me.user.id, email: me.user.email, full_name: me.user.full_name, role };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(restoreSession);
+  const [me, setMe] = useState<Me | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready">("loading");
   const queryClient = useQueryClient();
 
-  const start = useCallback((u: User) => {
-    localStorage.setItem(SESSION_KEY, u.id);
-    setActor(u.full_name);
-    queryClient.clear();
-    setUser(u);
-    return u;
-  }, [queryClient]);
-
-  const value = useMemo<AuthValue>(
-    () => ({
-      user,
-      can: (permission) => (user ? ROLE_PERMISSIONS[user.role].includes(permission) : false),
-      login: async (email, password) => start(await service.authenticate(email, password)),
-      register: async (input) => start(await service.registerWorkspace(input)),
-      logout: () => {
-        localStorage.removeItem(SESSION_KEY);
-        setActor("System");
-        queryClient.clear();
-        setUser(null);
-      },
-    }),
-    [user, start, queryClient],
+  const apply = useCallback(
+    (next: Me | null) => {
+      setMe(next);
+      setActor(next ? next.user.full_name : "System");
+      return next ? toUser(next) : null;
+    },
+    [],
   );
+
+  const reload = useCallback(async () => apply(await authApi.me()), [apply]);
+
+  useEffect(() => {
+    let cancelled = false;
+    // Restore a session from the refresh cookie on page load.
+    (async () => {
+      try {
+        if (hasSessionHint() && (await refreshSession())) {
+          const current = await authApi.me();
+          if (!cancelled) apply(current);
+        }
+      } catch {
+        if (!cancelled) apply(null);
+      } finally {
+        if (!cancelled) setStatus("ready");
+      }
+    })();
+    setSessionLostHandler(() => {
+      queryClient.clear();
+      apply(null);
+    });
+    return () => {
+      cancelled = true;
+      setSessionLostHandler(null);
+    };
+  }, [apply, queryClient]);
+
+  const value = useMemo<AuthValue>(() => {
+    const isPlatform = Boolean(me?.user.is_platform_admin);
+    return {
+      status,
+      user: me ? toUser(me) : null,
+      organization: me?.organization ?? null,
+      memberships: me?.memberships ?? [],
+      can: (permission) => (permission === "platform:admin" ? isPlatform : Boolean(me?.permissions.includes(permission))),
+      login: async (email, password) => {
+        await authApi.login(email, password);
+        queryClient.clear();
+        return (await reload())!;
+      },
+      register: async (input) => {
+        await authApi.register(input);
+        queryClient.clear();
+        return (await reload())!;
+      },
+      reload,
+      logout: async () => {
+        await authApi.logout().catch(() => undefined);
+        queryClient.clear();
+        apply(null);
+      },
+    };
+  }, [me, status, queryClient, reload, apply]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -92,8 +132,8 @@ export function useAuth(): AuthValue {
   return ctx;
 }
 
-/** The signed-in user. Only call inside routes guarded by RequireAuth. */
-export function useUser(): User {
+/** The signed-in user. Only call inside routes guarded by the app shell. */
+export function useUser(): SessionUser {
   const { user } = useAuth();
   if (!user) throw new Error("No signed-in user");
   return user;

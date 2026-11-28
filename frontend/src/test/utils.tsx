@@ -5,20 +5,14 @@ import { MemoryRouter } from "react-router-dom";
 import { AppRoutes, createQueryClient } from "../app/App";
 import { AuthProvider } from "../app/auth";
 import { ToastProvider } from "../components/ui/Toast";
-import { authenticate } from "../demo/service";
 import { resetDemoDb } from "../demo/store";
+import { setAccessToken } from "../lib/api";
 
-/** Fresh demo database and no session. */
+/** Fresh browser demo store and no in-memory token. */
 export function resetDemo() {
   localStorage.clear();
   resetDemoDb();
-}
-
-/** Sign a demo user in by email (password demo123) without going through the form. */
-export async function signInAs(email: string) {
-  const user = await authenticate(email, "demo123");
-  localStorage.setItem("specruby.demo.session", user.id);
-  return user;
+  setAccessToken(null);
 }
 
 export function renderApp(path = "/") {

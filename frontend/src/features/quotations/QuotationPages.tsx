@@ -12,7 +12,9 @@ import { DataTable } from "../../components/ui/DataTable";
 import { Field, FilterBar, Input, SearchInput, Select, Textarea } from "../../components/ui/Form";
 import { ConfirmDialog, Modal } from "../../components/ui/Modal";
 import { EmptyState, ErrorState, Spinner } from "../../components/ui/States";
-import { getLookups, getQuotation, listQuotations, listRfqs, reviseQuotation, setQuotationStatus, updateDraftQuotation } from "../../demo/service";
+import { getQuotation, listQuotations, reviseQuotation, setQuotationStatus, updateDraftQuotation } from "../../demo/service";
+import { rfqApi } from "../../lib/backend";
+import { useCustomers, useOrganization } from "../../lib/queries";
 import type { Quotation } from "../../demo/types";
 import { formatDate, formatMoney, humanize } from "../../lib/format";
 import { useAppMutation } from "../../lib/mutation";
@@ -23,18 +25,20 @@ const col = createColumnHelper<Row>();
 export function QuotationListPage() {
   const navigate = useNavigate();
   const quotes = useQuery({ queryKey: ["quotations"], queryFn: listQuotations });
-  const lookups = useQuery({ queryKey: ["lookups"], queryFn: getLookups });
-  const rfqs = useQuery({ queryKey: ["rfqs"], queryFn: listRfqs });
+  const customers = useCustomers();
+  const rfqs = useQuery({ queryKey: ["rfqs", "all"], queryFn: () => rfqApi.list() });
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
 
   const rows = useMemo<Row[]>(() => {
     const needle = q.toLowerCase();
     return (quotes.data ?? [])
-      .map((x) => ({ ...x, customer: lookups.data?.customers.find((c) => c.id === x.customer_id)?.name ?? "—", rfq: rfqs.data?.find((r) => r.id === x.rfq_id)?.rfq_number ?? "—" }))
+      .map((x) => ({ ...x, customer: customers.data?.find((c) => c.id === x.customer_id)?.name ?? "—", rfq: rfqs.data?.items.find((r) => r.id === x.rfq_id)?.rfq_number ?? "—" }))
+      // Only quotations for RFQs in this organisation (the browser demo store may hold other workspaces' data).
+      .filter((x) => !rfqs.data || rfqs.data.items.some((r) => r.id === x.rfq_id))
       .filter((x) => !status || x.status === status)
       .filter((x) => !needle || [x.quote_number, x.customer, x.rfq].some((v) => v.toLowerCase().includes(needle)));
-  }, [quotes.data, lookups.data, rfqs.data, q, status]);
+  }, [quotes.data, customers.data, rfqs.data, q, status]);
 
   const columns = useMemo(
     () => [
@@ -83,17 +87,27 @@ export function QuotationDetailPage() {
   const { can } = useAuth();
   const navigate = useNavigate();
   const quote = useQuery({ queryKey: ["quotation", id], queryFn: () => getQuotation(id) });
-  const lookups = useQuery({ queryKey: ["lookups"], queryFn: getLookups });
+  const customers = useCustomers();
+  const org = useOrganization();
   const [confirm, setConfirm] = useState<Quotation["status"] | null>(null);
   const [editOpen, setEditOpen] = useState(false);
-  const status = useAppMutation((s: Quotation["status"]) => setQuotationStatus(id, s), { success: (q) => `Quotation ${q.status}`, onSuccess: () => setConfirm(null) });
+  const status = useAppMutation(
+    async (s: Quotation["status"]) => {
+      const q = await setQuotationStatus(id, s);
+      // Mirror the outcome on the live RFQ where the workflow allows it.
+      const rfq = await rfqApi.get(q.rfq_id);
+      const next = s === "sent" && rfq.status === "approved" ? "quoted" : s === "accepted" && rfq.status === "quoted" ? "won" : s === "rejected" && rfq.status === "quoted" ? "lost" : null;
+      if (next) await rfqApi.changeStatus(rfq.id, next, `Quotation ${q.quote_number} R${q.revision} ${s}`);
+      return q;
+    },
+    { success: (q) => `Quotation ${q.status}`, onSuccess: () => setConfirm(null) },
+  );
   const revise = useAppMutation(() => reviseQuotation(id), { success: (q) => `Revision R${q.revision} created`, onSuccess: (q) => navigate(`/quotations/${q.id}`) });
 
-  if (quote.isPending || lookups.isPending) return <Spinner />;
+  if (quote.isPending || customers.isPending) return <Spinner />;
   if (quote.error) return <EmptyState title="Quotation not found" action={<Link to="/quotations" className="text-sm font-medium text-navy-700 hover:underline">Back to quotations</Link>} />;
   const qt = quote.data;
-  const org = lookups.data!.organization;
-  const customer = lookups.data!.customers.find((c) => c.id === qt.customer_id);
+  const customer = customers.data?.find((c) => c.id === qt.customer_id);
   const canWrite = can("quote:write");
 
   const CONFIRM_TEXT: Partial<Record<Quotation["status"], string>> = {

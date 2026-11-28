@@ -1,3 +1,24 @@
+import uuid
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def client():
+    """App whose auth dependency yields a signed-in estimator (no database needed for stateless maths)."""
+    from app.main import create_app
+    from app.modules.identity.deps import AuthContext, get_context
+
+    app = create_app()
+    user = SimpleNamespace(id=uuid.uuid4(), full_name="Test", is_platform_admin=False)
+    app.dependency_overrides[get_context] = lambda: AuthContext(
+        user=user, organization_id=uuid.uuid4(), role="estimator", ip=None, request_id=None
+    )
+    return TestClient(app)
+
+
 BASE = {
     "material_rate_per_kg": "100",
     "gross_weight_kg": "2",
