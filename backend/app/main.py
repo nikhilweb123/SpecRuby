@@ -8,6 +8,7 @@ from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.modules.calculations.router import router as calculations_router
+from app.modules.documents.router import router as documents_router
 from app.modules.identity.router import auth_router, org_router
 from app.modules.rfqs.router import router as rfqs_router
 from app.modules.subscriptions.router import admin_router
@@ -47,6 +48,7 @@ def create_app() -> FastAPI:
     api.include_router(auth_router)
     api.include_router(org_router)
     api.include_router(rfqs_router)
+    api.include_router(documents_router)
     api.include_router(subscription_router)
     api.include_router(admin_router)
     api.include_router(calculations_router)

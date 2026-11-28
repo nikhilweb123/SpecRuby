@@ -135,7 +135,7 @@ export function AppShell() {
     await resetDemo();
     setConfirmReset(false);
     await queryClient.invalidateQueries();
-    toast("Browser demo modules restored. Accounts, customers and RFQs are unchanged.");
+    toast("Browser demo modules restored. Accounts, customers, RFQs and documents are unchanged.");
   }
 
   async function switchOrganization(orgId: string) {
@@ -174,7 +174,7 @@ export function AppShell() {
 
       <div className="lg:pl-60 print:pl-0">
         <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 print:hidden">
-          <span className="font-semibold">Partly demo.</span> Accounts, customers and RFQs are live. Documents, drawing
+          <span className="font-semibold">Partly demo.</span> Accounts, customers, RFQs and documents are live. Drawing
           analysis, plans, feasibility, estimates, quotations and masters are demo modules stored in this browser.{" "}
           <button type="button" onClick={() => setConfirmReset(true)} className="font-medium underline">
             Reset demo modules
@@ -238,7 +238,7 @@ export function AppShell() {
         onClose={() => setConfirmReset(false)}
         onConfirm={() => void doReset()}
         title="Reset demo modules?"
-        message="Documents, drawing analysis, plans, feasibility reports, estimates, quotations, machines and materials stored in this browser are restored to the demo data. Live accounts, customers and RFQs are not affected."
+        message="Drawing analysis, plans, feasibility reports, estimates, quotations, machines and materials stored in this browser are restored to the demo data. Live accounts, customers, RFQs and documents are not affected."
         confirmLabel="Reset demo modules"
         danger
       />

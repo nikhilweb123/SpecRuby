@@ -11,9 +11,9 @@ import { Select } from "../../components/ui/Form";
 import { Tabs } from "../../components/ui/Tabs";
 import { EmptyState, ErrorState, Spinner } from "../../components/ui/States";
 import { STATUS_TRANSITIONS } from "../../demo/rules";
-import { getAnalysis, listDocuments, listEstimates, statusPrecondition, syncRfq } from "../../demo/service";
+import { getAnalysis, listEstimates, statusPrecondition, syncRfq } from "../../demo/service";
 import type { Rfq, RfqStatus } from "../../demo/types";
-import { orgApi, rfqApi } from "../../lib/backend";
+import { documentApi, orgApi, rfqApi } from "../../lib/backend";
 import { formatDate, formatDateTime, humanize } from "../../lib/format";
 import { useAppMutation } from "../../lib/mutation";
 import { useCustomers } from "../../lib/queries";
@@ -59,7 +59,7 @@ function StatusControl({ rfq }: { rfq: Rfq }) {
 }
 
 function OverviewTab({ rfq, customerName, assignee }: { rfq: Rfq; customerName: string; assignee: string }) {
-  const docs = useQuery({ queryKey: ["documents", rfq.id], queryFn: () => listDocuments(rfq.id) });
+  const docs = useQuery({ queryKey: ["documents", rfq.id], queryFn: () => documentApi.list(rfq.id) });
   const analysis = useQuery({ queryKey: ["analysis", rfq.id], queryFn: () => getAnalysis(rfq.id) });
   const estimates = useQuery({ queryKey: ["estimates", rfq.id], queryFn: () => listEstimates(rfq.id) });
   const history = useQuery({ queryKey: ["rfq-history", rfq.id], queryFn: () => rfqApi.history(rfq.id) });

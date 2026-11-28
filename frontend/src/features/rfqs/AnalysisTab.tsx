@@ -21,12 +21,12 @@ import {
   confirmCharacteristic,
   correctCharacteristic,
   getAnalysis,
-  listDocuments,
   rejectCharacteristic,
   resolveFinding,
 } from "../../demo/service";
 import type { Characteristic, Finding, Rfq } from "../../demo/types";
 import { formatDateTime, humanize } from "../../lib/format";
+import { documentApi } from "../../lib/backend";
 import { useAppMutation } from "../../lib/mutation";
 
 const TYPES = ["linear_dim", "diameter", "radius", "angle", "thread", "surface_finish", "gdt", "material", "heat_treatment", "hardness", "coating", "envelope", "mass", "note", "general_tolerance"];
@@ -204,7 +204,7 @@ export function AnalysisTab({ rfq }: { rfq: Rfq }) {
   const { can } = useAuth();
   const user = useUser();
   const analysis = useQuery({ queryKey: ["analysis", rfq.id], queryFn: () => getAnalysis(rfq.id) });
-  const docs = useQuery({ queryKey: ["documents", rfq.id], queryFn: () => listDocuments(rfq.id) });
+  const docs = useQuery({ queryKey: ["documents", rfq.id], queryFn: () => documentApi.list(rfq.id) });
   const [showHistory, setShowHistory] = useState(false);
   const [modal, setModal] = useState<{ open: boolean; editing: Characteristic | null }>({ open: false, editing: null });
   const [finding, setFinding] = useState<Finding | null>(null);
@@ -218,7 +218,7 @@ export function AnalysisTab({ rfq }: { rfq: Rfq }) {
 
   if (analysis.isPending) return <Spinner />;
   const { run, findings } = analysis.data!;
-  const docName = (id: string | null) => docs.data?.find((d) => d.id === id)?.filename ?? "—";
+  const docName = (id: string | null) => docs.data?.find((d) => d.id === id)?.filename ?? "Removed document";
   const pending = chars.filter((c) => c.review_status === "pending").length;
   const openFindings = findings.filter((f) => f.status === "open");
   const canReview = can("analysis:review");

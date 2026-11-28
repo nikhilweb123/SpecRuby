@@ -2,6 +2,7 @@
 
 from app.db.base import Base
 from app.modules.audit import models as _audit  # noqa: F401
+from app.modules.documents import models as _documents  # noqa: F401
 from app.modules.identity import models as _identity  # noqa: F401
 from app.modules.rfqs import models as _rfqs  # noqa: F401
 from app.modules.subscriptions import models as _subscriptions  # noqa: F401

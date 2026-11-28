@@ -88,6 +88,7 @@ export function installFakeApi(me: Me | null): FakeApi {
   api.on("GET", /^\/rfqs\/[^/]+\/history$/, () => ok([{ from_status: null, to_status: "draft", changed_by_name: "Asha Menon", comment: "Created", created_at: "2026-11-20T10:00:00Z" }]));
   api.on("GET", "/dashboard", () => ok({ open_rfqs: 2, by_status: { quoted: 1, in_review: 1, draft: 1 }, due_soon: [rfq(3)] }));
   api.on("GET", "/audit", () => ok([]));
+  api.on("GET", /^\/rfqs\/[^/]+\/documents$/, () => ok([]));
   api.on("GET", "/users", () => ok([]));
 
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -95,7 +96,7 @@ export function installFakeApi(me: Me | null): FakeApi {
     const path = url.pathname.replace(/^\/api\/v1/, "");
     const method = (init?.method ?? "GET").toUpperCase();
     const headers = new Headers(init?.headers);
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const body = init?.body instanceof FormData ? init.body : init?.body ? JSON.parse(String(init.body)) : undefined;
     api.calls.push({ method, path, query: url.search, body, auth: headers.get("Authorization") });
     if (path === "/auth/login" && method === "POST" && !routes.some((r) => r.path === "/auth/login")) {
       // default login: any password "demo123" works for the configured user

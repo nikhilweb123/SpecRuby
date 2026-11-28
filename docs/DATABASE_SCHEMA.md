@@ -1,6 +1,6 @@
 # SpecRuby – Database Schema
 
-Status: Approved. PostgreSQL 16, SQLAlchemy 2.0, Alembic. **Implemented so far (0001–0002):** organizations, users, memberships, invitations, refresh_tokens, password_reset_tokens, plans, subscriptions, credit_ledger, customers, rfqs, rfq_status_history, audit_log.
+Status: Approved. PostgreSQL 16, SQLAlchemy 2.0, Alembic. **Implemented so far (0001–0003):** documents, organizations, users, memberships, invitations, refresh_tokens, password_reset_tokens, plans, subscriptions, credit_ledger, customers, rfqs, rfq_status_history, audit_log.
 
 ## Conventions
 
@@ -80,7 +80,7 @@ Status: Approved. PostgreSQL 16, SQLAlchemy 2.0, Alembic. **Implemented so far (
 
 ## 4. Documents and analysis
 
-**documents** [T] — id, organization_id, rfq_id, kind (`drawing_pdf|drawing_image|step_model|dxf|customer_standard|supporting`), original_filename, content_type, detected_type, size_bytes, sha256, object_key, revision, supersedes_id, uploaded_by, deleted_at
+**documents** [T] — id, organization_id, rfq_id, kind (`drawing_pdf|drawing_image|step_model|dxf|customer_standard|supporting`), original_filename, content_type, detected_type, size_bytes, sha256, object_key (server-generated `org/{org}/rfq/{rfq}/{id}`, unique), revision, supersedes_id, uploaded_by, deleted_at, deleted_by · *implemented in 0003*
 
 **analysis_jobs** [T] — id, organization_id, rfq_id, document_id, job_type (`drawing_analysis|step_analysis|quote_pdf|import`), status (`queued|running|succeeded|failed`), progress_pct, error_code, error_message, credits_reserved, started_at, finished_at, celery_task_id
 

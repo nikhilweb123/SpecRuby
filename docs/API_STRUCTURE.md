@@ -1,6 +1,6 @@
 # SpecRuby – API Structure
 
-Status: Approved. **Implemented:** Auth, Organization & users, Invitations, Subscription & credits (`/plans`, `/subscription`), Customers, RFQs (+ status, history), `/dashboard` (RFQ figures), `/audit`, Platform admin (`/admin/organizations`, plan, credits), Calculations. The other groups are still planned. REST, JSON, base path `/api/v1`. OpenAPI docs at `/api/docs` (disabled in production).
+Status: Approved. **Implemented:** Auth, Organization & users, Invitations, Subscription & credits (`/plans`, `/subscription`), Customers, RFQs (+ status, history), Documents (upload, list, metadata, download, delete), `/dashboard` (RFQ figures), `/audit`, Platform admin (`/admin/organizations`, plan, credits), Calculations. The other groups are still planned. REST, JSON, base path `/api/v1`. OpenAPI docs at `/api/docs` (disabled in production).
 
 ## Conventions
 
@@ -54,8 +54,11 @@ Status: Approved. **Implemented:** Auth, Organization & users, Invitations, Subs
 ### Documents `/rfqs/{id}/documents`, `/documents`
 - POST `/rfqs/{id}/documents` multipart `{kind, file}` → 201 (validated, stored, sha256)
 - GET `/rfqs/{id}/documents`
-- GET `/documents/{doc_id}` metadata · GET `/documents/{doc_id}/download-url` → short-lived URL
-- GET `/documents/{doc_id}/pages/{n}/image` (rendered preview for the review viewer)
+- GET `/documents/{doc_id}` metadata · GET `/documents/{doc_id}/download`: streams the decrypted bytes as an attachment
+  (`nosniff`, `no-store`, sandbox CSP) and writes an audit entry. A presigned URL replaces this with S3 in Phase 14.
+- Upload errors: 415 `UNSUPPORTED_FILE` (content doesn't match the type or extension, or is empty), 413
+  `FILE_TOO_LARGE`, 409 `DOCUMENT_LIMIT` / `RFQ_CLOSED`, 422 `INVALID_KIND`
+- GET `/documents/{doc_id}/pages/{n}/image` (rendered preview for the review viewer) *(Phase 6)*
 - DELETE `/documents/{doc_id}` (O,A; soft, audited)
 
 ### Analysis `/rfqs/{id}/analysis`

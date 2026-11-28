@@ -19,7 +19,12 @@ captured in `docs/REQUIREMENTS.md`. Approved design: `docs/ARCHITECTURE.md`, `do
   subscriptions, the credit ledger, referral credits, platform admin and the audit log. The customer and RFQ APIs
   (CRUD, server-side filters, workflow and history, dashboard) also landed early from Phase 5. Migration 0002.
   `python -m app.cli seed-demo` creates the demo company with fixed UUIDs.
-- Next: Phase 5 remainder (documents: real upload and storage), then Phases 6+. Replace `demo/service.ts` modules one at
+- Phase 5 is done (2026-11-29): RFQ documents are live. Migration 0003. Upload is content-sniffed
+  (`modules/documents/sniff.py`: the bytes must match both the extension and the kind), limited to 50 MB and 20 per RFQ,
+  stored AES-256-GCM encrypted (`EncryptedStorage`, key in `STORAGE_ENCRYPTION_KEY`, object key as AAD), with
+  revisions by filename. Downloads are attachment-only and audited; deletes are soft and limited to owner/admin.
+  `seed-demo` stores synthetic demo files.
+- Next: Phase 6 (drawing analysis: PDF text, OCR, STEP), then Phases 7+. Replace `demo/service.ts` modules one at
   a time and keep the screen behaviour.
 - Open questions (REQUIREMENTS.md §5) are unanswered, so the documented defaults apply: INR + configurable GST,
   demo-labelled benchmark data, LLM off by default (Claude adapter first), DXF but not DWG, manual plan/credit
@@ -43,7 +48,8 @@ captured in `docs/REQUIREMENTS.md`. Approved design: `docs/ARCHITECTURE.md`, `do
 
 - `backend/app/core/` config (pydantic-settings, `get_settings()`), logging (JSON, request id), errors
   (`AppError` subclasses → `{"error": {code, message, details, request_id}}`), middleware, storage (`Storage`
-  interface, `LocalStorage`; S3 comes in Phase 14).
+  interface; `get_storage()` = `EncryptedStorage(LocalStorage)`. **Losing `STORAGE_ENCRYPTION_KEY` loses every file**;
+  back it up with the database. S3 comes in Phase 14).
 - `backend/app/db/` `Base` with naming convention, `UUIDPrimaryKeyMixin`, `TimestampMixin`, `get_db`.
   **Register new model modules in `app/db/models.py`** so Alembic sees them.
 - `backend/app/modules/<domain>/` models, schemas, repository, service, router. Routers are mounted under `/api/v1` in

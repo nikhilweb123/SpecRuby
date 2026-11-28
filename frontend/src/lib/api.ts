@@ -77,6 +77,7 @@ export function refreshSession(): Promise<boolean> {
 
 async function send(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers({ Accept: "application/json", ...(init.headers as Record<string, string>) });
+  // FormData bodies set their own multipart Content-Type (with boundary); never override it.
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   try {
     return await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: "same-origin" });
@@ -85,7 +86,8 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<{ status: number; data: T }> {
+/** Send with the bearer token; on 401 refresh once and retry. Returns the raw Response (errors not yet parsed). */
+async function sendWithRefresh(path: string, init: RequestInit): Promise<Response> {
   let response = await send(path, init);
   const isAuthCall = path.startsWith("/auth/login") || path.startsWith("/auth/refresh") || path.startsWith("/auth/register");
   if (response.status === 401 && accessToken !== null && !isAuthCall) {
@@ -96,18 +98,32 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       onSessionLost?.();
     }
   }
+  return response;
+}
 
+async function toApiError(response: Response): Promise<ApiError> {
+  const body: unknown = await response.json().catch(() => null);
+  const err = (body as ErrorBody | null)?.error;
+  return new ApiError(
+    response.status,
+    err?.code ?? "HTTP_ERROR",
+    err?.message ?? `Request failed (${response.status})`,
+    err?.details ?? body,
+    err?.request_id ?? response.headers.get("x-request-id"),
+  );
+}
+
+/** Binary download (e.g. a stored document). */
+export async function apiBlob(path: string): Promise<Blob> {
+  const response = await sendWithRefresh(path, { method: "GET" });
+  if (!response.ok) throw await toApiError(response);
+  return response.blob();
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<{ status: number; data: T }> {
+  const response = await sendWithRefresh(path, init);
+  if (!response.ok) throw await toApiError(response);
   const body: unknown = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) {
-    const err = (body as ErrorBody | null)?.error;
-    throw new ApiError(
-      response.status,
-      err?.code ?? "HTTP_ERROR",
-      err?.message ?? `Request failed (${response.status})`,
-      err?.details ?? body,
-      err?.request_id ?? response.headers.get("x-request-id"),
-    );
-  }
   return { status: response.status, data: body as T };
 }
 

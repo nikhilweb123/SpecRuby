@@ -1,5 +1,5 @@
 /**
- * Browser demo service for the modules that don't have a backend yet: documents, drawing analysis, process &
+ * Browser demo service for the modules that don't have a backend yet: drawing analysis, process &
  * quality planning, feasibility, estimates, quotations, machines and materials. Accounts, organisations,
  * customers and RFQs are live (lib/backend.ts); RFQs are mirrored here with `syncRfq` so these modules can label
  * and plan against them. Nothing here changes an RFQ's status: the UI calls the API for that.
@@ -11,7 +11,6 @@ import type {
   Characteristic,
   CostInputSources,
   CostInputs,
-  DocumentKind,
   Estimate,
   Machine,
   Material,
@@ -43,27 +42,6 @@ export function syncRfq(rfq: Rfq): void {
 
 export function resetDemo() {
   resetDemoDb();
-  return respond(true);
-}
-
-// ── Documents ───────────────────────────────────────────────────────────────
-export const listDocuments = (rfqId: string) => respond(getDb().documents.filter((d) => d.rfq_id === rfqId));
-
-export function addDocument(rfqId: string, file: { name: string; size: number; type: string }, kind: DocumentKind, uploadedBy: string) {
-  const db = getDb();
-  const rfq = rfqOf(rfqId);
-  const existing = db.documents.filter((d) => d.rfq_id === rfqId && d.filename === file.name);
-  const doc = { id: newId("d"), rfq_id: rfqId, kind, filename: file.name, content_type: file.type || "application/octet-stream", size_bytes: file.size, revision: existing.length + 1, uploaded_by: uploadedBy, uploaded_at: new Date().toISOString() };
-  db.documents.push(doc);
-  audit("upload", "document", rfq.rfq_number, `Uploaded ${file.name} (rev ${doc.revision})`);
-  return respond(doc);
-}
-
-export function removeDocument(id: string) {
-  const db = getDb();
-  const doc = find(db.documents, id, "Document");
-  db.documents = db.documents.filter((d) => d.id !== id);
-  audit("delete", "document", rfqOf(doc.rfq_id).rfq_number, `Removed ${doc.filename}`);
   return respond(true);
 }
 

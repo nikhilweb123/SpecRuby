@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { type Page, expect, test } from "@playwright/test";
 
 const SHOTS = process.env.SHOT_DIR; // set to save full-page screenshots for visual review
@@ -95,9 +97,26 @@ test("tour every screen without errors or overflow", async ({ page }, info) => {
   await expect(result.getByText("₹555.45")).toBeVisible();
   await shot(page, "18-costing-result", p);
 
-  // Review screen with pending values, and a quotation document
+  // Live documents: upload a real PDF to a draft RFQ, see it listed, download identical bytes
+  const pdf = Buffer.from(
+    "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
+  );
+  const name = `tour-${p}-${Date.now()}.pdf`;
+  await page.goto(`/rfqs/${RFQ(6)}?tab=documents`);
+  await page.getByLabel("Upload documents").setInputFiles({ name, mimeType: "application/pdf", buffer: pdf });
+  await expect(page.locator("li", { hasText: name })).toBeVisible(); // (the name also appears in the toast)
+  await shot(page, "12b-documents-live", p);
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: `Download ${name}` }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe(name);
+  const saved = await download.path();
+  expect(readFileSync(saved).equals(pdf)).toBe(true);
+
+  // Review screen with pending values (source file names come from the live documents API), and a quotation document
   await page.goto(`/rfqs/${RFQ(3)}?tab=analysis`);
   await expect(page.getByText("Engineering review required")).toBeVisible();
+  await expect(page.getByText("HM-118_scan.pdf · p.1").first()).toBeVisible();
   await shot(page, "19-review-pending", p);
   await noHorizontalOverflow(page);
   await page.goto("/quotations/qt1");

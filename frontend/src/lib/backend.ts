@@ -1,6 +1,6 @@
 /** Typed client for the persistent backend modules (docs/API_STRUCTURE.md). */
-import type { Customer, PartFamily, Rfq, RfqStatus } from "../demo/types";
-import { api, setAccessToken } from "./api";
+import type { Customer, DocumentKind, PartFamily, Rfq, RfqStatus } from "../demo/types";
+import { api, apiBlob, apiFetch, setAccessToken } from "./api";
 
 export type OrgRole = "org_owner" | "org_admin" | "engineer" | "estimator" | "viewer";
 
@@ -175,4 +175,39 @@ export const adminApi = {
   organizations: () => api.get<AdminOrg[]>("/admin/organizations"),
   setPlan: (orgId: string, plan_code: string) => api.post<Plan>(`/admin/organizations/${orgId}/plan`, { plan_code }),
   adjustCredits: (orgId: string, delta: number, note: string) => api.post<null>(`/admin/organizations/${orgId}/credits`, { delta, note }),
+};
+
+export interface RfqDocument {
+  id: string;
+  rfq_id: string;
+  kind: DocumentKind;
+  filename: string;
+  detected_type: string;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
+  revision: number;
+  uploaded_by_name: string | null;
+  uploaded_at: string;
+}
+
+export const documentApi = {
+  list: (rfqId: string) => api.get<RfqDocument[]>(`/rfqs/${rfqId}/documents`),
+  upload: async (rfqId: string, kind: DocumentKind, file: File) => {
+    const form = new FormData();
+    form.append("kind", kind);
+    form.append("file", file, file.name);
+    return (await apiFetch<RfqDocument>(`/rfqs/${rfqId}/documents`, { method: "POST", body: form })).data;
+  },
+  /** Fetch with the bearer token, then hand the bytes to the browser as a download. */
+  download: async (doc: RfqDocument) => {
+    const blob = await apiBlob(`/documents/${doc.id}/download`);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = doc.filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+  remove: (id: string) => api.delete(`/documents/${id}`),
 };

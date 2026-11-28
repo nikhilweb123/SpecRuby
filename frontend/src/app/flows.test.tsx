@@ -209,3 +209,52 @@ describe("costing", () => {
     expect(screen.getByLabelText(/Overhead/)).toHaveValue("");
   });
 });
+
+describe("documents (live)", () => {
+  const doc = {
+    id: "60000000-0000-4000-8000-000000000099", rfq_id: DEMO_RFQ(6), kind: "drawing_pdf", filename: "IH-020_RevB.pdf",
+    detected_type: "pdf", content_type: "application/pdf", size_bytes: 2048, sha256: "ab".repeat(32), revision: 1,
+    uploaded_by_name: "Vikram Desai", uploaded_at: "2026-11-29T10:00:00Z",
+  };
+
+  it("uploads as multipart to the API and lists the result", async () => {
+    const user = userEvent.setup();
+    const api = installFakeApi(meFor("estimator"));
+    let stored: unknown[] = [];
+    api.on("GET", /\/documents$/, () => [200, stored]);
+    api.on("POST", /\/documents$/, () => {
+      stored = [doc];
+      return [201, doc];
+    });
+    renderApp(`/rfqs/${DEMO_RFQ(6)}?tab=documents`);
+    const file = new File(["%PDF-1.4 test"], "IH-020_RevB.pdf", { type: "application/pdf" });
+    await user.upload(await screen.findByLabelText("Upload documents"), file);
+    expect(await screen.findByText("IH-020_RevB.pdf")).toBeInTheDocument();
+    const call = api.calls.find((c) => c.method === "POST" && c.path === `/rfqs/${DEMO_RFQ(6)}/documents`)!;
+    const form = call.body as FormData;
+    expect(form.get("kind")).toBe("drawing_pdf");
+    expect((form.get("file") as File).name).toBe("IH-020_RevB.pdf");
+    expect(call.auth).toBe("Bearer token-1");
+    // estimators can't delete; owners/admins can
+    expect(screen.queryByRole("button", { name: "Remove IH-020_RevB.pdf" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download IH-020_RevB.pdf" })).toBeInTheDocument();
+  });
+
+  it("shows the server's content-check rejection", async () => {
+    const user = userEvent.setup();
+    const api = installFakeApi(meFor("estimator"));
+    api.on("POST", /\/documents$/, () => [415, { error: { code: "UNSUPPORTED_FILE", message: "This file type isn't supported (or the file is damaged)" } }]);
+    renderApp(`/rfqs/${DEMO_RFQ(6)}?tab=documents`);
+    await user.upload(await screen.findByLabelText("Upload documents"), new File(["MZ"], "evil.pdf", { type: "application/pdf" }));
+    expect(await screen.findByText("This file type isn't supported (or the file is damaged)")).toBeInTheDocument();
+  });
+
+  it("blocks wrong extensions before uploading", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const api = installFakeApi(meFor("estimator"));
+    renderApp(`/rfqs/${DEMO_RFQ(6)}?tab=documents`);
+    await user.upload(await screen.findByLabelText("Upload documents"), new File(["x"], "virus.exe"));
+    expect(await screen.findByText(/\.exe is not accepted/)).toBeInTheDocument();
+    expect(api.calls.some((c) => c.method === "POST" && c.path.endsWith("/documents"))).toBe(false);
+  });
+});

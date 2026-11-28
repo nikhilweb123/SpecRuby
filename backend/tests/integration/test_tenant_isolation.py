@@ -147,3 +147,28 @@ def test_random_ids_are_not_found(two_orgs):
     b = two_orgs["b_owner"]
     assert b.get(f"{API}/rfqs/{uuid.uuid4()}").status_code == 404
     assert b.get(f"{API}/rfqs/not-a-uuid").status_code == 422
+
+
+def test_documents_are_isolated(two_orgs):
+    from app.modules.documents.demo_files import synthetic_pdf
+
+    a, b = two_orgs["a_owner"], two_orgs["b_owner"]
+    rfq_id = two_orgs["a_rfq"]["id"]
+    doc = a.post(
+        f"{API}/rfqs/{rfq_id}/documents",
+        data={"kind": "drawing_pdf"},
+        files={"file": ("a.pdf", synthetic_pdf("A only", []), "application/pdf")},
+    ).json()
+    for who in ("b_owner", "b_viewer"):
+        s = two_orgs[who]
+        assert s.get(f"{API}/rfqs/{rfq_id}/documents").status_code == 404
+        assert s.get(f"{API}/documents/{doc['id']}").status_code == 404
+        assert s.get(f"{API}/documents/{doc['id']}/download").status_code == 404
+    assert b.delete(f"{API}/documents/{doc['id']}").status_code == 404
+    up = b.post(
+        f"{API}/rfqs/{rfq_id}/documents",
+        data={"kind": "drawing_pdf"},
+        files={"file": ("b.pdf", synthetic_pdf("B", []), "application/pdf")},
+    )
+    assert up.status_code == 404
+    assert len(a.get(f"{API}/rfqs/{rfq_id}/documents").json()) == 1

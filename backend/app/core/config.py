@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     storage_backend: Literal["local"] = "local"
     storage_local_path: str = "./storage"
     max_upload_mb: int = Field(default=50, ge=1, le=500)
+    max_documents_per_rfq: int = Field(default=20, ge=1, le=200)
+    # base64 of 32 random bytes (AES-256-GCM). Losing it makes stored files unreadable: back it up with the DB.
+    storage_encryption_key: str = Field(min_length=40)
 
     # Authentication
     access_token_minutes: int = Field(default=15, ge=1, le=120)

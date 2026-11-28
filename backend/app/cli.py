@@ -16,8 +16,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import hash_password
+from app.core.storage import get_storage
 from app.db.session import get_sessionmaker
 from app.modules.audit.models import AuditLog
+from app.modules.documents.demo_files import synthetic_dxf, synthetic_pdf, synthetic_step
+from app.modules.documents.models import Document
 from app.modules.identity.models import Membership, Organization, User
 from app.modules.rfqs.models import Customer, Rfq, RfqStatusHistory
 from app.modules.subscriptions.models import CreditEntry, Subscription
@@ -130,7 +133,78 @@ PATHS = {  # status → path from draft (for history)
 }
 
 
+# (n, rfq, kind, filename, lines) — text mirrors the demo analysis callouts; files are synthetic
+DOCUMENTS = [
+    (
+        1,
+        1,
+        "drawing_pdf",
+        "FL-2290_RevC.pdf",
+        [
+            "Coupling flange FL-2290 Rev C",
+            "MATL: EN8 (080M40)",
+            "OD Ø114 ±0.1",
+            "Bore Ø40 H7  Ra 1.6",
+            "Thickness 28 ±0.05",
+            "4X Ø11 THRU EQ SP ON PCD Ø90",
+            "Zn 8-12µm + yellow passivation",
+        ],
+    ),
+    (
+        2,
+        1,
+        "customer_standard",
+        "KDS_QS-114_Zinc_Plating.pdf",
+        ["Customer standard QS-114: zinc plating", "Zn 8-12µm + yellow passivation"],
+    ),
+    (
+        3,
+        2,
+        "drawing_pdf",
+        "DS-4410_RevB.pdf",
+        [
+            "Output drive shaft DS-4410 Rev B",
+            "20MnCr5 CASE CARB.",
+            "Journal Ø35 k6  Ra 0.4",
+            "58-62 HRC ECD 0.8-1.2",
+            "NOTE 5: FORGED PREFORM WT 4.2 KG",
+        ],
+    ),
+    (4, 2, "step_model", "DS-4410_RevB.step", []),
+    (
+        5,
+        3,
+        "drawing_pdf",
+        "HM-118_scan.pdf",
+        [
+            "Hydraulic manifold block HM-118 Rev A",
+            "AL 6061-T6",
+            "NOTE 3: MATERIAL EN AW-6082",
+            "120 x 80 x 60",
+            "Ø20 H8",
+            "4X M18x1.5",
+        ],
+    ),
+    (6, 3, "customer_standard", "SHY_Port_Standard_HS-07.pdf", ["Customer standard HS-07: hydraulic ports"]),
+    (7, 4, "drawing_pdf", "BU-77_RevD.pdf", ["Pivot bush BU-77 Rev D", "CuSn12", "OD Ø45 r6", "ID Ø35 H7"]),
+    (8, 5, "drawing_pdf", "BR-305_RevA.pdf", ["Motor mounting bracket BR-305 Rev A"]),
+    (9, 5, "dxf", "BR-305_RevA.dxf", []),
+]
+
+
+def _demo_file(kind: str, filename: str, lines: list[str]) -> bytes:
+    if kind == "step_model":
+        return synthetic_step(filename)
+    if kind == "dxf":
+        return synthetic_dxf(filename)
+    return synthetic_pdf(filename, lines)
+
+
 def _wipe(db: Session) -> None:
+    storage = get_storage()
+    for key in db.scalars(select(Document.object_key).where(Document.organization_id == DEMO_ORG_ID)):
+        storage.delete(key)
+    db.execute(delete(Document).where(Document.organization_id == DEMO_ORG_ID))
     for model in (AuditLog, RfqStatusHistory, Rfq, Customer, CreditEntry, Subscription, Membership):
         db.execute(delete(model).where(model.organization_id == DEMO_ORG_ID))
     db.execute(delete(Organization).where(Organization.id == DEMO_ORG_ID))
@@ -263,7 +337,42 @@ def seed_demo(db: Session, reset: bool) -> str:
                 created_at=created,
             )
         )
+    _seed_documents(db, org.id, owner_id, now)
     return "Demo organisation created. Sign in as owner@demo.example.com / demo123."
+
+
+def _seed_documents(db: Session, org_id: uuid.UUID, owner_id: uuid.UUID, now: datetime) -> None:
+    import hashlib
+
+    from app.modules.documents.sniff import TYPE_EXTENSIONS, detect_type
+
+    storage = get_storage()
+    for n, rfq_n, kind, filename, lines in DOCUMENTS:
+        data = _demo_file(kind, filename, lines)
+        detected = detect_type(data)
+        assert detected is not None
+        doc_id, rfq_id = _id(60000000, n), _id(20000000, rfq_n)
+        key = f"org/{org_id}/rfq/{rfq_id}/{doc_id}"
+        storage.put(key, data)
+        created = next(now - timedelta(days=ago) for m, *_, ago, _a, _n in RFQS if m == rfq_n)
+        db.add(
+            Document(
+                id=doc_id,
+                organization_id=org_id,
+                rfq_id=rfq_id,
+                kind=kind,
+                original_filename=filename,
+                detected_type=detected,
+                content_type=TYPE_EXTENSIONS[detected][1],
+                size_bytes=len(data),
+                sha256=hashlib.sha256(data).hexdigest(),
+                object_key=key,
+                revision=1,
+                uploaded_by=owner_id,
+                created_at=created,
+                updated_at=created,
+            )
+        )
 
 
 def make_platform_admin(db: Session, email: str) -> str:
