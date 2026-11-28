@@ -18,6 +18,7 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 ignore = ["S101", "B008"]  # assert is fine in tests; Depends() defaults are FastAPI idiom
 
 [tool.ruff.lint.isort]
+known-first-party = ["ai", "app", "engines", "worker"]
 known-third-party = ["alembic"]  # the local alembic/ folder is migrations, not a package
 
 [tool.ruff.lint.per-file-ignores]

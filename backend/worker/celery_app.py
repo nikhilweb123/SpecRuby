@@ -8,7 +8,12 @@ from app.core.logging import configure_logging
 settings = get_settings()
 configure_logging(settings.log_level, settings.log_json)
 
-celery_app = Celery("specruby", broker=settings.redis_url, backend=settings.redis_url, include=["worker.tasks"])
+celery_app = Celery(
+    "specruby",
+    broker=settings.redis_url,
+    backend=settings.redis_url,
+    include=["worker.tasks", "app.modules.analysis.tasks"],
+)
 celery_app.conf.update(
     task_serializer="json",
     accept_content=["json"],
@@ -20,6 +25,8 @@ celery_app.conf.update(
     task_reject_on_worker_lost=True,
     worker_prefetch_multiplier=1,  # analysis tasks are long; don't hoard them
     task_default_queue="default",
-    task_routes={"worker.tasks.analysis.*": {"queue": "analysis"}, "worker.tasks.documents.*": {"queue": "documents"}},
+    task_routes={"analysis.*": {"queue": "analysis"}, "documents.*": {"queue": "documents"}},
     broker_connection_retry_on_startup=True,
+    task_always_eager=settings.celery_task_always_eager,
+    task_eager_propagates=False,
 )

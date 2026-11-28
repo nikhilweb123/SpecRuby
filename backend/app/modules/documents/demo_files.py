@@ -60,3 +60,52 @@ def synthetic_dxf(name: str) -> bytes:
         "0\nSECTION\n2\nHEADER\n999\nSYNTHETIC DEMO DRAWING - SpecRuby seed-demo - " + name + "\n0\nENDSEC\n"
         "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0.0\n20\n0.0\n11\n100.0\n21\n0.0\n0\nENDSEC\n0\nEOF\n"
     ).encode()
+
+
+def synthetic_scanned_pdf(title: str, lines: list[str], dpi: int = 200, noise: int = 18) -> bytes:
+    """A PDF with NO text layer: the page is rendered to a noisy greyscale image, like a scanner output.
+
+    Used to exercise (and demonstrate) the OCR path. The image still states that it is synthetic.
+    """
+    import numpy as np
+    import pymupdf
+
+    src = pymupdf.open("pdf", synthetic_pdf(title, lines))
+    pix = src[0].get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
+    pixels = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width).astype(np.int16)
+    rng = np.random.default_rng(42)  # deterministic "scanner" noise
+    pixels = np.clip(pixels + rng.integers(-noise, noise + 1, pixels.shape), 0, 255).astype(np.uint8)
+    noisy = pymupdf.Pixmap(pymupdf.csGRAY, pix.width, pix.height, pixels.tobytes(), False)
+    out = pymupdf.open()
+    page = out.new_page(width=src[0].rect.width, height=src[0].rect.height)
+    page.insert_image(page.rect, pixmap=noisy)
+    data = out.tobytes(deflate=True)
+    out.close()
+    src.close()
+    return data
+
+
+def synthetic_png(title: str, lines: list[str], dpi: int = 150) -> bytes:
+    import pymupdf
+
+    with pymupdf.open("pdf", synthetic_pdf(title, lines)) as src:
+        return src[0].get_pixmap(dpi=dpi).tobytes("png")
+
+
+def synthetic_dxf_with_text(lines: list[str], dimension: float | None = None) -> bytes:
+    """A DXF with TEXT entities (one per line) and optionally a linear DIMENSION."""
+    import io
+
+    import ezdxf
+
+    doc = ezdxf.new("R2010")
+    msp = doc.modelspace()
+    msp.add_text("SYNTHETIC DEMO DRAWING - SpecRuby", dxfattribs={"height": 5}).set_placement((0, 200))
+    for i, line in enumerate(lines):
+        msp.add_text(line, dxfattribs={"height": 3.5}).set_placement((0, 180 - i * 10))
+    if dimension is not None:
+        msp.add_line((0, 0), (dimension, 0))
+        msp.add_linear_dim(base=(0, -15), p1=(0, 0), p2=(dimension, 0)).render()
+    stream = io.StringIO()
+    doc.write(stream)
+    return stream.getvalue().encode("utf-8")

@@ -13,3 +13,9 @@ PyJWT==2.15.1
 argon2-cffi==25.1.0
 email-validator==2.4.0
 cryptography==50.0.2
+pymupdf==2.2
+opencv-python-headless==5.1.0.95
+numpy==2.5.5
+rapidocr==3.10.0
+onnxruntime==1.32.0
+ezdxf==1.4.5

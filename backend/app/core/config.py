@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     storage_local_path: str = "./storage"
     max_upload_mb: int = Field(default=50, ge=1, le=500)
     max_documents_per_rfq: int = Field(default=20, ge=1, le=200)
+    # Drawing analysis: credits charged per analysed document (platform pricing policy, refunded on failure)
+    analysis_credits_per_document: int = Field(default=10, ge=0)
+    # Run Celery tasks inline (tests / single-process dev). Never in production.
+    celery_task_always_eager: bool = False
     # base64 of 32 random bytes (AES-256-GCM). Losing it makes stored files unreadable: back it up with the DB.
     storage_encryption_key: str = Field(min_length=40)
 
