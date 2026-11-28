@@ -7,3 +7,6 @@ dist/
 *.db
 coverage/
 .pytest_cache/
+storage/
+.ruff_cache/
+*.tsbuildinfo

@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+/* Design tokens (ARCHITECTURE §9). Phase 3 builds the component library on these. */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --color-navy-50: #f0f4f9;
+  --color-navy-100: #dbe4f0;
+  --color-navy-200: #b8c9e0;
+  --color-navy-300: #8ea8cb;
+  --color-navy-400: #5f80b0;
+  --color-navy-500: #3f6196;
+  --color-navy-600: #2f4c7d;
+  --color-navy-700: #1e3a5f;
+  --color-navy-800: #172d4a;
+  --color-navy-900: #0f1e33;
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 antialiased;
+}

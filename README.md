@@ -1,35 +1,84 @@
 # SpecRuby
 
-Academic prototype for an AI-assisted manufacturing RFQ and cost-estimation system.
+Manufacturing RFQ automation and cost estimation for SME manufacturers: engineering drawings in,
+cost estimates, feasibility reports, process plans and quotations out.
 
-## Development stack
+**Status:** Phase 2 of 14 (project setup and infrastructure). No business features yet. See
+[docs/DEVELOPMENT_PHASES.md](docs/DEVELOPMENT_PHASES.md).
 
-- React + Vite frontend
-- FastAPI backend
-- SQLAlchemy with SQLite for local development
-- PostgreSQL configuration for Docker deployment
-- Pytest for backend verification
+| Doc | Contents |
+|---|---|
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Functional/non-functional requirements, open questions |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, security, AI pipeline, deployment |
+| [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) | Planned tables |
+| [docs/API_STRUCTURE.md](docs/API_STRUCTURE.md) | Planned REST endpoints |
+| [docs/DEVELOPMENT_PHASES.md](docs/DEVELOPMENT_PHASES.md) | Phases, acceptance checks, risks |
 
-## Quick start
+## Stack
+
+React 19 + Vite + TypeScript + Tailwind · FastAPI · PostgreSQL 16 + SQLAlchemy 2 + Alembic ·
+Celery + Redis · Nginx · Docker Compose
+
+## Run everything with Docker (recommended)
+
+Prerequisite: Docker Desktop (Windows: with WSL2).
 
 ```powershell
+copy .env.example .env      # then replace the secrets in .env
+docker compose up --build
+```
+
+| URL | What |
+|---|---|
+| http://localhost:8080 | App (Nginx serving the SPA and proxying `/api`) |
+| http://localhost:8080/api/v1/docs | API docs (disabled when `ENVIRONMENT=production`) |
+| http://localhost:8080/api/v1/health/ready | Readiness: database + migrations, Redis, file storage |
+
+Migrations run automatically (`migrate` service) before the API and worker start.
+
+## Develop natively (faster reload)
+
+Start only the infrastructure in Docker, and run the API and frontend on the host:
+
+```powershell
+docker compose up -d db redis
+
 cd backend
-python -m pip install -r requirements.txt
-python -m uvicorn app.main:app --reload --port 8000
+py -3.12 -m venv .venv           # 3.12 matches the Docker image
+.venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\alembic upgrade head
+.venv\Scripts\uvicorn app.main:app --reload --port 8000
+
+cd ..\frontend
+npm install
+npm run dev                      # http://localhost:5173, proxies /api to :8000
 ```
 
-In another terminal:
+The backend reads `../.env` values from the environment. When running natively, copy `.env` into `backend/`
+or set the variables in your shell. Celery workers are not supported on Windows, so run them in Docker
+(`docker compose up -d worker`).
+
+## Tests
 
 ```powershell
-cd frontend
-npm install
-npm run dev
+# Backend unit tests (no services needed)
+cd backend; .venv\Scripts\pytest -m "not integration"
+
+# Backend integration tests (real Postgres/Redis, separate test database)
+docker compose run --rm -e DATABASE_URL=postgresql+psycopg://specruby:<password>@db:5432/specruby_test api pytest -m integration
+
+# Lint
+cd backend; .venv\Scripts\ruff check .; .venv\Scripts\ruff format --check .
+
+# Frontend
+cd frontend; npm run typecheck; npm test; npm run build
 ```
 
-Open `http://localhost:5173`. The API documentation is at `http://localhost:8000/docs`.
+## Repository layout
 
-## MVP scope
-
-The first implementation provides RFQ creation, drawing/document metadata, deterministic demonstration
-analysis, costing, feasibility, process planning, quotation generation, and assembly costing. Actual
-AI drawing interpretation and CAD/engineering intelligence are not claimed as production-ready.
+```
+backend/   app/ (core, db, modules)  engines/ (pure calculations)  worker/ (Celery)  alembic/  tests/
+frontend/  src/ (app, features, lib)
+infra/     nginx/  postgres/init/
+docs/      requirements and design documents
+```
