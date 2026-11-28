@@ -3,8 +3,21 @@
 Manufacturing RFQ automation and cost estimation for SME manufacturers: engineering drawings in,
 cost estimates, feasibility reports, process plans and quotations out.
 
-**Status:** Phase 2 of 14 (project setup and infrastructure). No business features yet. See
+**Status:** infrastructure (Phase 2) is complete, and the full UI runs in **demo mode**. Every screen works
+against a demo data store in the browser. Cost and quotation maths always run on the real backend `Decimal`
+engines. The persistent backend for each module is delivered phase by phase; see
 [docs/DEVELOPMENT_PHASES.md](docs/DEVELOPMENT_PHASES.md).
+
+## Demo mode
+
+| What | How it works now | Becomes real in |
+|---|---|---|
+| Sign-in, register, roles | Demo accounts in the browser (password `demo123`); role permissions enforced in the UI | Phase 4 (JWT, server-side RBAC) |
+| RFQs, documents, review, plans, feasibility, quality, quotations, masters, users, audit | Browser `localStorage` store, seeded with fictional data labelled "(Demo)" | Phases 5–13 |
+| Piece cost, quotation totals | **Live backend** `POST /api/v1/calculations/*` (Decimal engines) | Already real |
+| Drawing analysis (OCR/PDF/STEP) | Pre-analysed demo RFQs; new RFQs take manual entry (shown as user-entered) | Phase 6 |
+
+All demo data is fictional. "Reset demo data" in the top banner restores the original demo company.
 
 | Doc | Contents |
 |---|---|
@@ -72,13 +85,18 @@ cd backend; .venv\Scripts\ruff check .; .venv\Scripts\ruff format --check .
 
 # Frontend
 cd frontend; npm run typecheck; npm test; npm run build
+
+# Responsive browser tour (375 / 768 / 1440 px): needs `npm run dev` and the API running
+cd frontend; npx playwright install chromium; npx playwright test
 ```
+
+On low-memory machines, run `npx vitest run --no-file-parallelism` if test workers time out.
 
 ## Repository layout
 
 ```
 backend/   app/ (core, db, modules)  engines/ (pure calculations)  worker/ (Celery)  alembic/  tests/
-frontend/  src/ (app, features, lib)
+frontend/  src/ (app, components/ui, features, demo, lib)  e2e/ (Playwright)
 infra/     nginx/  postgres/init/
 docs/      requirements and design documents
 ```

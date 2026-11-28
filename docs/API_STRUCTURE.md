@@ -128,5 +128,14 @@ Status: **Draft for approval**. REST, JSON, base path `/api/v1`. OpenAPI docs at
 - CRUD `/admin/machine-types`, `/admin/operation-types`, `/admin/cities`
 - GET `/admin/jobs?status=failed` · GET `/admin/usage`
 
+### Calculations `/calculations` (implemented; stateless, persist nothing)
+| Method | Path | Purpose |
+|---|---|---|
+| POST | /calculations/piece-cost | Decimal piece-cost breakdown. 422 `MISSING_INPUTS` lists every missing field (nothing assumed) |
+| POST | /calculations/assembly-cost | BOM roll-up, ≤ 50 lines. 422 `MISSING_CHILD_COSTS` names parts without a cost |
+| POST | /calculations/quotation-totals | Line totals, subtotal, GST and grand total (half-up to paise) |
+
+Amounts are returned as decimal **strings**. Phase 4 puts these behind authentication.
+
 ### System
 - GET `/health` (liveness) · GET `/health/ready` (DB, Redis, storage checks)

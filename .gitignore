@@ -10,3 +10,5 @@ coverage/
 storage/
 .ruff_cache/
 *.tsbuildinfo
+test-results/
+playwright-report/

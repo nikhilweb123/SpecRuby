@@ -1,7 +1,15 @@
 # SpecRuby – Development Phases
 
-Status: Approved. **Phase 1 ✅ · Phase 2 ✅ (2026-11-28)** · next: Phase 3. Each phase ends with: migrations + API + UI + tests passing + docs/CLAUDE.md
+Status: Approved. **Phase 1 ✅ · Phase 2 ✅ (2026-11-28)** · Phase 3 ✅ plus the full UI in demo mode (2026-11-28, see below) · next: Phase 4. Each phase ends with: migrations + API + UI + tests passing + docs/CLAUDE.md
 updated. A phase is only marked done after its acceptance checks have actually been run.
+
+## UI-first change (2026-11-28)
+
+At the user's request the complete UI (Phases 3–13 screens) was built before their backends, running on a clearly
+labelled browser demo store (`frontend/src/demo/`). Money maths already uses the real backend engines through
+`/api/v1/calculations/*`. Each later phase now means **persistence + API + server-side rules + replacing that
+feature's demo calls**, keeping the tested screen behaviour. The feasibility, plan-template and quality rules in
+`demo/rules.ts` move to `backend/engines` in Phases 8 and 9.
 
 ## Priorities
 

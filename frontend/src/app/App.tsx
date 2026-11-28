@@ -1,44 +1,74 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 
+import { EmptyState } from "../components/ui/States";
+import { ToastProvider } from "../components/ui/Toast";
+import { AdminPages } from "../features/admin";
+import { ForgotPasswordPage, LoginPage, RegisterPage } from "../features/auth/AuthPages";
+import { DashboardPage } from "../features/dashboard/DashboardPage";
+import { MachinesPage, MaterialsPage } from "../features/masters/MasterPages";
+import { QuotationDetailPage, QuotationListPage } from "../features/quotations/QuotationPages";
+import { RfqDetailPage } from "../features/rfqs/RfqDetailPage";
+import { RfqListPage } from "../features/rfqs/RfqListPage";
 import { SystemStatusPage } from "../features/system/SystemStatusPage";
+import { AppShell, RequirePermission } from "./AppShell";
+import { AuthProvider, useAuth } from "./auth";
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
-});
+export function createQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
+}
+
+const queryClient = createQueryClient();
+
+function Home() {
+  const { user } = useAuth();
+  return user?.role === "platform_admin" ? <Navigate to="/platform" replace /> : <DashboardPage />;
+}
 
 function NotFound() {
+  return <EmptyState title="Page not found" description="The page you asked for doesn't exist." action={<Link to="/" className="text-sm font-medium text-navy-700 hover:underline">Go to dashboard</Link>} />;
+}
+
+function Forbidden() {
+  return <EmptyState title="You don't have access to this page" description="Ask your organisation owner or admin for the right role." action={<Link to="/" className="text-sm font-medium text-navy-700 hover:underline">Go to dashboard</Link>} />;
+}
+
+export function AppRoutes() {
   return (
-    <section className="mx-auto max-w-2xl text-center">
-      <h1 className="text-xl font-semibold text-navy-900">Page not found</h1>
-      <Link to="/" className="mt-2 inline-block text-sm text-navy-600 underline">
-        Back to system status
-      </Link>
-    </section>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route element={<AppShell />}>
+        <Route index element={<Home />} />
+        <Route path="rfqs" element={<RfqListPage />} />
+        <Route path="rfqs/:id" element={<RfqDetailPage />} />
+        <Route path="quotations" element={<QuotationListPage />} />
+        <Route path="quotations/:id" element={<QuotationDetailPage />} />
+        <Route path="machines" element={<MachinesPage />} />
+        <Route path="materials" element={<MaterialsPage />} />
+        <Route path="admin/users" element={<RequirePermission permission="users:manage"><AdminPages.Users /></RequirePermission>} />
+        <Route path="admin/organization" element={<RequirePermission permission="org:manage"><AdminPages.Organization /></RequirePermission>} />
+        <Route path="admin/audit" element={<RequirePermission permission="audit:view"><AdminPages.Audit /></RequirePermission>} />
+        <Route path="platform" element={<RequirePermission permission="platform:admin"><AdminPages.Platform /></RequirePermission>} />
+        <Route path="system" element={<SystemStatusPage />} />
+        <Route path="forbidden" element={<Forbidden />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
   );
 }
 
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <div className="min-h-screen">
-          <header className="border-b border-navy-800 bg-navy-700 text-white">
-            <div className="mx-auto flex h-14 max-w-6xl items-center px-4">
-              <Link to="/" className="text-lg font-semibold tracking-tight">
-                SpecRuby
-              </Link>
-              <span className="ml-3 text-xs text-navy-200">Manufacturing RFQ automation</span>
-            </div>
-          </header>
-          <main className="px-4 py-8">
-            <Routes>
-              <Route path="/" element={<SystemStatusPage />} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </main>
-        </div>
-      </BrowserRouter>
+      <ToastProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
     </QueryClientProvider>
   );
 }

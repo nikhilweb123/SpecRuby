@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.modules.calculations.router import router as calculations_router
 from app.modules.system.router import router as system_router
 
 API_PREFIX = "/api/v1"
@@ -39,6 +40,7 @@ def create_app() -> FastAPI:
 
     api = APIRouter(prefix=API_PREFIX)
     api.include_router(system_router)
+    api.include_router(calculations_router)
     app.include_router(api)
     return app
 
