@@ -10,8 +10,8 @@ import type { Me, OrgRole } from "../lib/backend";
 type Handler = (req: { body: unknown; url: URL; headers: Headers }) => [number, unknown] | Promise<[number, unknown]>;
 
 const PERMISSIONS: Record<OrgRole, string[]> = {
-  org_owner: ["rfq:read", "rfq:write", "analysis:review", "engineering:approve", "quote:write", "masters:write", "users:manage", "org:manage", "audit:view"],
-  org_admin: ["rfq:read", "rfq:write", "quote:write", "masters:write", "users:manage", "org:manage", "audit:view"],
+  org_owner: ["rfq:read", "rfq:write", "analysis:review", "engineering:approve", "quote:write", "quote:approve", "templates:write", "masters:write", "users:manage", "org:manage", "billing:manage", "audit:view"],
+  org_admin: ["rfq:read", "rfq:write", "quote:write", "quote:approve", "templates:write", "masters:write", "users:manage", "org:manage", "audit:view"],
   engineer: ["rfq:read", "rfq:write", "analysis:review", "engineering:approve", "quote:write"],
   estimator: ["rfq:read", "rfq:write", "quote:write"],
   viewer: ["rfq:read"],
@@ -86,7 +86,7 @@ export function installFakeApi(me: Me | null): FakeApi {
     return n ? ok(rfq(n)) : [404, { error: { code: "RFQ_NOT_FOUND", message: "RFQ not found" } }];
   });
   api.on("GET", /^\/rfqs\/[^/]+\/history$/, () => ok([{ from_status: null, to_status: "draft", changed_by_name: "Asha Menon", comment: "Created", created_at: "2026-11-20T10:00:00Z" }]));
-  api.on("GET", "/dashboard", () => ok({ pending_review: 3, open_findings: 2, open_rfqs: 2, by_status: { quoted: 1, in_review: 1, draft: 1 }, due_soon: [rfq(3)] }));
+  api.on("GET", "/dashboard", () => ok({ quotations: { quoted: 0, won: 0, lost: 0, open: 0, win_rate_pct: null }, pending_review: 3, open_findings: 2, open_rfqs: 2, by_status: { quoted: 1, in_review: 1, draft: 1 }, due_soon: [rfq(3)] }));
   api.on("GET", "/audit", () => ok([]));
   api.on("GET", /^\/rfqs\/[^/]+\/documents$/, () => ok([]));
   api.on("GET", /^\/rfqs\/[^/]+\/analysis$/, () => ok({ run: null, characteristics: [], findings: [] }));

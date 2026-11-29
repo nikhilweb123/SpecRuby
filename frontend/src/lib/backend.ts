@@ -69,6 +69,9 @@ export interface Subscription {
   period_end: string;
   balance: number;
   seats_used: number;
+  effective_status: string;
+  pending_request: { id: string; from_plan: string; to_plan: string; created_at: string } | null;
+  referrals: { referred_organizations: number; credits_earned: number };
   ledger: { id: string; delta: number; reason: string; note: string; created_at: string }[];
 }
 
@@ -97,6 +100,7 @@ export interface Dashboard {
   open_findings: number;
   by_status: Partial<Record<RfqStatus, number>>;
   due_soon: Rfq[];
+  quotations: { quoted: number; won: number; lost: number; open: number; win_rate_pct: string | null };
 }
 
 export interface AdminOrg {
@@ -107,6 +111,9 @@ export interface AdminOrg {
   plan_code: string;
   balance: number;
   active_users: number;
+  subscription_status: string;
+  effective_status: string;
+  period_end: string;
 }
 
 export type RfqInput = {

@@ -510,6 +510,7 @@ def get_estimate(db: Session, ctx: AuthContext, estimate_id: uuid.UUID, lock: bo
 
 def approve(db: Session, ctx: AuthContext, estimate_id: uuid.UUID) -> CostEstimate:
     estimate = get_estimate(db, ctx, estimate_id, lock=True)
+    rfq = get_rfq(db, ctx, estimate.rfq_id, lock=True)  # quotation issue takes the same lock
     if estimate.status != "draft":
         raise ConflictError(f"This estimate is already {estimate.status}", code="NOT_DRAFT")
     for other in db.scalars(
@@ -519,7 +520,6 @@ def approve(db: Session, ctx: AuthContext, estimate_id: uuid.UUID) -> CostEstima
     ):
         other.status = "superseded"
     estimate.status, estimate.approved_by, estimate.approved_at = "approved", ctx.user.id, datetime.now(UTC)
-    rfq = get_rfq(db, ctx, estimate.rfq_id)
     first = estimate.result["results"][0]
     record(
         db,

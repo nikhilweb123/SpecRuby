@@ -13,7 +13,7 @@ RUN groupadd --system app && useradd --system --gid app --home /app app \
 
 COPY requirements.txt requirements-dev.txt ./
 ARG INSTALL_DEV=false
-RUN pip install -r requirements.txt && if [ "$INSTALL_DEV" = "true" ]; then pip install -r requirements-dev.txt; fi
+RUN pip install --upgrade pip && pip install -r requirements.txt && if [ "$INSTALL_DEV" = "true" ]; then pip install -r requirements-dev.txt; fi
 # Fetch/verify the OCR models at build time so workers never download code or models at runtime
 RUN python -c "from rapidocr import RapidOCR; RapidOCR()"
 

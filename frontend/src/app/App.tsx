@@ -4,10 +4,14 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { EmptyState } from "../components/ui/States";
 import { ToastProvider } from "../components/ui/Toast";
 import { AdminPages } from "../features/admin";
+import { AssemblyDetailPage, AssemblyListPage } from "../features/assemblies/AssemblyPages";
 import { AcceptInvitePage, ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from "../features/auth/AuthPages";
+import { BenchmarksPage } from "../features/benchmarks/BenchmarkPages";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { MachinesPage, MaterialsPage, ProcessesToolsPage } from "../features/masters/MasterPages";
 import { QuotationDetailPage, QuotationListPage } from "../features/quotations/QuotationPages";
+import { TemplatesPage } from "../features/quotations/TemplatesPage";
+import { ReportsPage } from "../features/reports/ReportsPage";
 import { RfqDetailPage } from "../features/rfqs/RfqDetailPage";
 import { RfqListPage } from "../features/rfqs/RfqListPage";
 import { SystemStatusPage } from "../features/system/SystemStatusPage";
@@ -47,6 +51,11 @@ export function AppRoutes() {
         <Route path="rfqs/:id" element={<RfqDetailPage />} />
         <Route path="quotations" element={<QuotationListPage />} />
         <Route path="quotations/:id" element={<QuotationDetailPage />} />
+        <Route path="quotation-templates" element={<TemplatesPage />} />
+        <Route path="assemblies" element={<AssemblyListPage />} />
+        <Route path="assemblies/:id" element={<AssemblyDetailPage />} />
+        <Route path="benchmarks" element={<BenchmarksPage />} />
+        <Route path="reports" element={<ReportsPage />} />
         <Route path="machines" element={<MachinesPage />} />
         <Route path="materials" element={<MaterialsPage />} />
         <Route path="processes" element={<ProcessesToolsPage />} />

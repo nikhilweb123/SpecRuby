@@ -241,12 +241,16 @@ def request_password_reset(db: Session, email: str) -> None:
             expires_at=_now() + timedelta(minutes=get_settings().password_reset_minutes),
         )
     )
-    # No email service yet (REQUIREMENTS Q10): the link goes to the server log, never to the HTTP response.
-    logger.info(
-        "password reset link (email delivery not configured): %s/reset-password?token=%s",
-        get_settings().public_app_url,
-        raw,
-    )
+    # No email service yet (REQUIREMENTS Q10). The link is never returned over HTTP. In development it goes to
+    # the server log; in production a live token must not be logged, so password reset cannot be delivered.
+    if get_settings().is_production:
+        logger.error("password reset requested but email delivery is not configured")
+    else:
+        logger.info(
+            "password reset link (email delivery not configured): %s/reset-password?token=%s",
+            get_settings().public_app_url,
+            raw,
+        )
 
 
 def reset_password(db: Session, raw: str, password: str) -> None:
@@ -461,9 +465,9 @@ def create_invitation(db: Session, ctx: AuthContext, data: InviteRequest) -> Inv
     db.flush()
     record(db, ctx, action="invite", entity_type="user", entity_label=data.email, detail=f"Invited as {data.role}")
     url = f"{get_settings().public_app_url}/accept-invite?token={raw}"
-    logger.info("invitation link (email delivery not configured): %s", url)
     out = InvitationOut.model_validate(invitation, from_attributes=True)
     if not get_settings().is_production:
+        logger.info("invitation link (email delivery not configured): %s", url)
         out.invite_url = url  # no email service yet: let the admin share the link
     return out
 

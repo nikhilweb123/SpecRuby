@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -18,7 +18,7 @@ from app.modules.audit.service import record
 from app.modules.documents.models import Document
 from app.modules.identity.deps import AuthContext
 from app.modules.rfqs.service import get_rfq
-from app.modules.subscriptions.service import add_credits, credit_balance
+from app.modules.subscriptions.service import add_credits, credit_balance, ensure_active, lock_limits
 
 logger = logging.getLogger(__name__)
 ANALYSABLE_KINDS = ("drawing_pdf", "drawing_image", "dxf")
@@ -36,15 +36,22 @@ def _now() -> datetime:
 
 # ── Jobs ────────────────────────────────────────────────────────────────────
 def start_job(db: Session, ctx: AuthContext, rfq_id: uuid.UUID, document_ids: list[uuid.UUID] | None) -> AnalysisJob:
+    lock_limits(db, ctx.org_id)  # held until commit, so the balance check and the debit can't interleave
+    ensure_active(db, ctx.org_id)
     rfq = get_rfq(db, ctx, rfq_id, lock=True)
-    if db.scalar(
-        select(AnalysisJob.id).where(
+    cutoff = _now() - timedelta(minutes=get_settings().analysis_job_timeout_minutes)
+    for active in db.scalars(
+        select(AnalysisJob)
+        .where(
             AnalysisJob.rfq_id == rfq.id,
             AnalysisJob.organization_id == ctx.org_id,
             AnalysisJob.status.in_(("queued", "running")),
         )
+        .with_for_update()
     ):
-        raise ConflictError("An analysis is already running for this RFQ", code="ANALYSIS_RUNNING")
+        if (active.started_at or active.created_at) > cutoff:
+            raise ConflictError("An analysis is already running for this RFQ", code="ANALYSIS_RUNNING")
+        fail_job(db, active, "ANALYSIS_TIMED_OUT", "The analysis did not finish in time")
     query = select(Document).where(
         Document.organization_id == ctx.org_id, Document.rfq_id == rfq.id, Document.deleted_at.is_(None)
     )
@@ -126,21 +133,40 @@ def run_job(db: Session, job_id: uuid.UUID) -> None:
         job = db.get(AnalysisJob, job_id)
         assert job is not None
         logger.exception("analysis job failed", extra={"path": str(job_id)})
-        job.status, job.finished_at = "failed", _now()
-        job.error_code = "ANALYSIS_FAILED" if not isinstance(exc, ValueError) else "UNREADABLE_DOCUMENT"
-        job.error_message = (str(exc) if isinstance(exc, ValueError) else "The analysis failed unexpectedly")[:500]
-        if job.credits_charged:
-            add_credits(db, job.organization_id, job.credits_charged, "refund", "Refund: drawing analysis failed", None)
-        record(
+        if job.status != "running":
+            return  # already failed (and refunded) as timed out
+        fail_job(
             db,
-            None,
-            action="analyse",
-            entity_type="rfq",
-            entity_id=job.rfq_id,
-            organization_id=job.organization_id,
-            entity_label="Drawing analysis",
-            detail=f"Analysis failed: {job.error_message}",
+            job,
+            "ANALYSIS_FAILED" if not isinstance(exc, ValueError) else "UNREADABLE_DOCUMENT",
+            str(exc) if isinstance(exc, ValueError) else "The analysis failed unexpectedly",
         )
+        db.commit()
+
+
+def fail_job(db: Session, job: AnalysisJob, code: str, message: str) -> None:
+    """Mark a job failed and refund its credits. Callers make sure it is still queued or running."""
+    job.status, job.finished_at = "failed", _now()
+    job.error_code, job.error_message = code, message[:500]
+    if job.credits_charged:
+        add_credits(db, job.organization_id, job.credits_charged, "refund", "Refund: drawing analysis failed", None)
+    record(
+        db,
+        None,
+        action="analyse",
+        entity_type="rfq",
+        entity_id=job.rfq_id,
+        organization_id=job.organization_id,
+        entity_label="Drawing analysis",
+        detail=f"Analysis failed: {job.error_message}",
+    )
+
+
+def abandon_unqueued(db: Session, job_id: uuid.UUID) -> None:
+    """The task could not be handed to the worker queue."""
+    job = db.scalar(select(AnalysisJob).where(AnalysisJob.id == job_id).with_for_update())
+    if job is not None and job.status == "queued":
+        fail_job(db, job, "QUEUE_UNAVAILABLE", "The analysis service is unavailable")
         db.commit()
 
 

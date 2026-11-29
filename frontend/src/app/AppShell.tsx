@@ -1,7 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
+  BarChart3,
+  Boxes,
   Building2,
+  Scale,
   Cog,
   FileText,
   History,
@@ -18,10 +21,7 @@ import {
 import { type ComponentType, useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
-import { ConfirmDialog } from "../components/ui/Modal";
 import { Spinner } from "../components/ui/States";
-import { useToast } from "../components/ui/Toast";
-import { resetDemo } from "../demo/service";
 import { authApi } from "../lib/backend";
 import { cn } from "../lib/format";
 import { type Permission, ROLE_LABELS, useAuth } from "./auth";
@@ -40,6 +40,9 @@ const NAV: { section?: string; items: NavItem[] }[] = [
       { to: "/", label: "Dashboard", icon: LayoutDashboard, orgOnly: true },
       { to: "/rfqs", label: "RFQs", icon: FileText, orgOnly: true },
       { to: "/quotations", label: "Quotations", icon: Receipt, orgOnly: true },
+      { to: "/assemblies", label: "Assemblies", icon: Boxes, orgOnly: true },
+      { to: "/reports", label: "Reports", icon: BarChart3, orgOnly: true },
+      { to: "/benchmarks", label: "Benchmarks", icon: Scale, orgOnly: true },
     ],
   },
   {
@@ -116,11 +119,9 @@ function Brand() {
 export function AppShell() {
   const { user, logout, status, organization, memberships, reload } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const toast = useToast();
 
   useEffect(() => setDrawerOpen(false), [location.pathname]);
   useEffect(() => {
@@ -132,13 +133,6 @@ export function AppShell() {
 
   if (status === "loading") return <Spinner label="Restoring your session…" />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-
-  async function doReset() {
-    await resetDemo();
-    setConfirmReset(false);
-    await queryClient.invalidateQueries();
-    toast("Browser demo modules restored. Accounts, customers, RFQs and documents are unchanged.");
-  }
 
   async function switchOrganization(orgId: string) {
     await authApi.switchOrganization(orgId);
@@ -175,13 +169,6 @@ export function AppShell() {
       )}
 
       <div className="lg:pl-60 print:pl-0">
-        <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 print:hidden">
-          <span className="font-semibold">Partly demo.</span> Accounts, customers, RFQs, documents, drawing analysis, masters, costing, process and quality plans,
-          feasibility and VA/VE are live. Quotations are a demo module stored in this browser.{" "}
-          <button type="button" onClick={() => setConfirmReset(true)} className="font-medium underline">
-            Reset demo modules
-          </button>
-        </div>
         <header className="sticky top-0 z-20 flex h-14 print:hidden items-center gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6">
           <button
             type="button"
@@ -235,15 +222,6 @@ export function AppShell() {
         </main>
       </div>
 
-      <ConfirmDialog
-        open={confirmReset}
-        onClose={() => setConfirmReset(false)}
-        onConfirm={() => void doReset()}
-        title="Reset demo modules?"
-        message="Drawing analysis, plans, feasibility reports, estimates, quotations, machines and materials stored in this browser are restored to the demo data. Live accounts, customers, RFQs and documents are not affected."
-        confirmLabel="Reset demo modules"
-        danger
-      />
     </div>
   );
 }

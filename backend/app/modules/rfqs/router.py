@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.modules.identity.deps import AuthContext, require
+from app.modules.reports.service import win_loss
 from app.modules.rfqs import service
 from app.modules.rfqs.schemas import (
     CustomerIn,
@@ -60,7 +61,7 @@ def list_rfqs(
     status_filter: RfqStatus | None = Query(default=None, alias="status"),
     customer_id: uuid.UUID | None = None,
     q: str | None = Query(default=None, max_length=100),
-    page: int = Query(default=1, ge=1),
+    page: int = Query(default=1, ge=1, le=1_000_000),
     page_size: int = Query(default=25, ge=1, le=100),
 ):
     items, total = service.list_rfqs(
@@ -110,4 +111,6 @@ def history(rfq_id: uuid.UUID, ctx: AuthContext = Depends(require("rfq:read")), 
 @router.get("/dashboard")
 def dashboard(ctx: AuthContext = Depends(require("rfq:read")), db: Session = Depends(get_db)):
     data = service.dashboard(db, ctx)
+    quotes = win_loss(db, ctx, None, None)["summary"]
+    data["quotations"] = {k: quotes[k] for k in ("quoted", "won", "lost", "open", "win_rate_pct")}
     return {**data, "due_soon": [RfqOut.model_validate(r) for r in data["due_soon"]]}

@@ -67,6 +67,7 @@ export const QUOTE_STATUS_TONES: Record<string, Tone> = {
   accepted: "success",
   rejected: "danger",
   expired: "neutral",
+  superseded: "neutral",
 };
 
 export function ConfidenceMeter({ value }: { value: number }) {

@@ -8,7 +8,6 @@ import { EnumBadge, RFQ_STATUS_TONES } from "../../components/ui/Badge";
 import { ButtonLink } from "../../components/ui/Button";
 import { Card, CardBody, CardHeader, PageHeader, StatTile } from "../../components/ui/Card";
 import { EmptyState, ErrorState, Spinner } from "../../components/ui/States";
-import { getDemoStats } from "../../demo/service";
 import { RFQ_STATUSES } from "../../demo/types";
 import { orgApi, rfqApi } from "../../lib/backend";
 import { formatDate, formatDateTime, humanize } from "../../lib/format";
@@ -18,14 +17,14 @@ export function DashboardPage() {
   const user = useUser();
   const { can } = useAuth();
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: rfqApi.dashboard });
-  const stats = useQuery({ queryKey: ["demo-stats"], queryFn: getDemoStats });
   const audit = useQuery({ queryKey: ["audit"], queryFn: () => orgApi.audit(), enabled: can("audit:view") });
   const customers = useCustomers();
 
-  if (dashboard.isPending || stats.isPending) return <Spinner />;
+  if (dashboard.isPending) return <Spinner />;
   if (dashboard.error) return <ErrorState error={dashboard.error} onRetry={() => void dashboard.refetch()} />;
   const d = dashboard.data;
-  const s = stats.data!;
+  const quotes = d.quotations;
+  const decided = quotes.won + quotes.lost;
   const customerName = (id: string) => customers.data?.find((c) => c.id === id)?.name ?? "—";
   const statusData = RFQ_STATUSES.filter((st) => d.by_status[st]).map((st) => ({ label: humanize(st), value: d.by_status[st] ?? 0 }));
   const today = new Date().toISOString().slice(0, 10);
@@ -45,9 +44,9 @@ export function DashboardPage() {
         <StatTile label="Pending approvals" value={d.pending_approvals} icon={<AlertTriangle className="h-4 w-4" />} hint="Drafts and VA/VE proposals awaiting an engineer" />
         <StatTile
           label="Win rate"
-          value={s.winRate === null ? "—" : `${s.winRate}%`}
+          value={quotes.win_rate_pct === null ? "—" : `${Number(quotes.win_rate_pct)}%`}
           icon={<CheckCircle2 className="h-4 w-4" />}
-          hint={s.decidedQuotes ? `${s.decidedQuotes} decided quotation${s.decidedQuotes === 1 ? "" : "s"}` : "No decided quotations yet"}
+          hint={decided ? `${quotes.quoted} issued · ${decided} decided` : quotes.quoted ? `${quotes.quoted} issued, none decided yet` : "No issued quotations yet"}
         />
       </div>
 

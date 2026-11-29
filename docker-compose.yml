@@ -9,6 +9,10 @@ x-backend: &backend
       INSTALL_DEV: "true"
   env_file: .env
   environment:
+    # Trust X-Forwarded-For from the Nginx container (which overwrites it). Without this every user shares one IP,
+    # so one client could exhaust the login rate limit for everybody. The API port is published on 127.0.0.1 only;
+    # never expose it publicly with this setting.
+    FORWARDED_ALLOW_IPS: "*"
     # In-network addresses override the host-oriented values in .env
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
     REDIS_URL: redis://redis:6379/0

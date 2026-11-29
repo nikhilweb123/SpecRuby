@@ -7,6 +7,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 import pymupdf
+from PIL import Image
 
 from ai.types import TextSpan
 
@@ -15,6 +16,43 @@ logger = logging.getLogger(__name__)
 OCR_DPI = 300
 MIN_TEXT_CHARS = 20  # a PDF page with less text than this is treated as a scan and OCR'd
 MAX_PAGES = 20
+# A small file can declare an enormous canvas. These bound memory before anything is decoded or rendered.
+MAX_IMAGE_PIXELS = 100_000_000  # uploaded raster drawings above this are refused (about A1 at 300 dpi and more)
+MAX_RENDER_PIXELS = 40_000_000  # PDF pages and OCR input are scaled down to at most this
+
+
+def safe_dpi(page: pymupdf.Page, dpi: int) -> int:
+    """The requested dpi, lowered if the page would render larger than MAX_RENDER_PIXELS."""
+    square_inches = (page.rect.width / 72) * (page.rect.height / 72)
+    if square_inches <= 0:
+        raise ValueError("The PDF page has no size")
+    limit = int((MAX_RENDER_PIXELS / square_inches) ** 0.5)
+    if limit < 1:
+        raise ValueError("The PDF page is too large to render")
+    return min(dpi, limit)
+
+
+def decode_image(data: bytes) -> np.ndarray:
+    """Check the declared size from the header, then decode and scale to at most MAX_RENDER_PIXELS."""
+    try:
+        with Image.open(io.BytesIO(data)) as header:
+            width, height = header.size
+    except Image.DecompressionBombError as exc:
+        raise ValueError("The image dimensions are too large") from exc
+    except (OSError, SyntaxError) as exc:
+        raise ValueError("The image could not be decoded") from exc
+    if width * height > MAX_IMAGE_PIXELS:
+        raise ValueError(f"The image is {width} x {height} pixels; the limit is {MAX_IMAGE_PIXELS:,} pixels")
+    image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError("The image could not be decoded")
+    pixels = image.shape[0] * image.shape[1]
+    if pixels > MAX_RENDER_PIXELS:
+        scale = (MAX_RENDER_PIXELS / pixels) ** 0.5
+        # Explicit sizes rounded down: OpenCV's own rounding can land just above the limit.
+        size = (max(1, int(image.shape[1] * scale)), max(1, int(image.shape[0] * scale)))
+        image = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+    return image
 
 
 @lru_cache(maxsize=1)
@@ -89,7 +127,10 @@ def extract_pdf(data: bytes) -> tuple[list[TextSpan], int, list[str], list[str]]
                 methods.add("PDF text layer")
                 continue
             # Scanned page: render and OCR
-            pix = page.get_pixmap(dpi=OCR_DPI)
+            dpi = safe_dpi(page, OCR_DPI)
+            if dpi < OCR_DPI:
+                warnings.append(f"Page {index + 1} is very large: read at {dpi} dpi, so small text may be missed")
+            pix = page.get_pixmap(dpi=dpi)
             image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
             image = cv2.cvtColor(image, cv2.COLOR_RGBA2BGR if pix.n == 4 else cv2.COLOR_RGB2BGR)
             spans.extend(ocr_image(image, index + 1))
@@ -98,10 +139,7 @@ def extract_pdf(data: bytes) -> tuple[list[TextSpan], int, list[str], list[str]]
 
 
 def extract_image(data: bytes) -> tuple[list[TextSpan], int, list[str], list[str]]:
-    image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
-    if image is None:
-        raise ValueError("The image could not be decoded")
-    return ocr_image(image, 1), 1, ["OCR (image)"], []
+    return ocr_image(decode_image(data), 1), 1, ["OCR (image)"], []
 
 
 def extract_dxf(data: bytes) -> tuple[list[TextSpan], int, list[str], list[str]]:
@@ -164,11 +202,9 @@ def render_page_png(detected_type: str, data: bytes, page: int, dpi: int = 110) 
         with pymupdf.open(stream=data, filetype="pdf") as doc:
             if not 1 <= page <= doc.page_count:
                 raise IndexError("Page out of range")
-            return doc[page - 1].get_pixmap(dpi=dpi).tobytes("png")
+            return doc[page - 1].get_pixmap(dpi=safe_dpi(doc[page - 1], dpi)).tobytes("png")
     if detected_type in ("png", "jpeg", "tiff") and page == 1:
-        image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
-        if image is None:
-            raise ValueError("The image could not be decoded")
+        image = decode_image(data)
         scale = min(1.0, 1600 / max(image.shape[:2]))
         if scale < 1.0:
             image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)

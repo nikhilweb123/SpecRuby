@@ -13,9 +13,11 @@ import { Modal } from "../../components/ui/Modal";
 import { Alert, EmptyState, ErrorState, Spinner } from "../../components/ui/States";
 import { useToast } from "../../components/ui/Toast";
 import { ApiError } from "../../lib/api";
-import { type AuditEntry, type Invitation, type Member, type OrgRole, adminApi, orgApi } from "../../lib/backend";
+import { type AdminOrg, type AuditEntry, type Invitation, type Member, type OrgRole, adminApi, orgApi } from "../../lib/backend";
 import { formatDate, formatDateTime, formatMoney, humanize } from "../../lib/format";
 import { useAppMutation } from "../../lib/mutation";
+import { BenchmarkAdmin } from "../benchmarks/BenchmarkPages";
+import { PlanChangeCard, PlanRequests, PlatformStats, RenewalControls } from "./Billing";
 
 const ORG_ROLES: OrgRole[] = ["org_owner", "org_admin", "engineer", "estimator", "viewer"];
 const STATUS_TONES: Record<string, Tone> = { active: "success", invited: "info", disabled: "neutral" };
@@ -60,14 +62,14 @@ function InviteModal({ open, onClose, canInviteOwner }: { open: boolean; onClose
     <Modal
       open={open}
       onClose={onClose}
-      title={created ? "Share the invitation link" : "Invite user"}
+      title={created ? "Invitation created" : "Invite user"}
       footer={created ? <Button onClick={onClose}>Done</Button> : <><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="invite-form" loading={mutation.isPending}>Create invitation</Button></>}
     >
       {created ? (
         <div className="space-y-3 text-sm">
           <p className="text-slate-600">
-            Email delivery isn't configured yet, so send this link to <span className="font-medium text-slate-900">{created.email}</span>. It expires on{" "}
-            {formatDate(created.expires_at)} and works once.
+            Email delivery isn't configured yet. The invitation for <span className="font-medium text-slate-900">{created.email}</span> expires on{" "}
+            {formatDate(created.expires_at)} and works once.{created.invite_url ? " Send them the link below." : ""}
           </p>
           {created.invite_url ? (
             <div className="flex gap-2">
@@ -75,7 +77,7 @@ function InviteModal({ open, onClose, canInviteOwner }: { open: boolean; onClose
               <Button variant="secondary" icon={<Copy className="h-4 w-4" />} onClick={() => void navigator.clipboard.writeText(created.invite_url!).then(() => toast("Link copied"))}>Copy</Button>
             </div>
           ) : (
-            <Alert tone="info">The link was sent by email.</Alert>
+            <Alert tone="warning" title="This invitation can't be delivered">Email delivery isn't set up on this server, so no message was sent. Contact SpecRuby support.</Alert>
           )}
         </div>
       ) : (
@@ -223,7 +225,7 @@ export function OrganizationPage() {
             <CardBody>
               {sub.isPending ? <Spinner /> : sub.error ? <ErrorState error={sub.error} /> : (
                 <DescriptionList items={[
-                  { label: "Plan", value: `${sub.data.plan.name} (${humanize(sub.data.status)})` },
+                  { label: "Plan", value: `${sub.data.plan.name} (${humanize(sub.data.effective_status)})` },
                   { label: "Price", value: `${formatMoney(sub.data.plan.price_per_month)} / month` },
                   { label: "Monthly credits", value: sub.data.plan.monthly_credits },
                   { label: "User seats", value: `${sub.data.seats_used} of ${sub.data.plan.max_users} used` },
@@ -231,15 +233,20 @@ export function OrganizationPage() {
                   { label: "Period ends", value: formatDate(sub.data.period_end) },
                 ]} />
               )}
-              <p className="mt-4 text-xs text-slate-500">Plan changes and credit purchases are handled by SpecRuby support. Online payment is not connected yet.</p>
+              {sub.data && ["expired", "cancelled"].includes(sub.data.effective_status) && (
+                <div className="mt-3"><Alert tone="warning" title={`Subscription ${sub.data.effective_status}`}>New RFQs, drawing analyses and invitations are blocked. Existing work stays available.</Alert></div>
+              )}
+              <p className="mt-4 text-xs text-slate-500">Credit purchases are handled by SpecRuby support.</p>
             </CardBody>
           </Card>
+          {sub.data && <PlanChangeCard subscription={sub.data} />}
           {can("org:manage") && organization.referral_code && (
             <Card>
               <CardHeader title="Refer a manufacturer" />
               <CardBody>
                 <p className="text-sm text-slate-600">When a company registers with your code, you receive bonus credits.</p>
                 <p className="mt-2 font-mono text-lg font-semibold tracking-wider text-navy-800">{organization.referral_code}</p>
+                {sub.data && <p className="mt-2 text-xs text-slate-500">{sub.data.referrals.referred_organizations} referred · {sub.data.referrals.credits_earned} credits earned</p>}
               </CardBody>
             </Card>
           )}
@@ -293,7 +300,7 @@ export function AuditPage() {
 }
 
 // ── Platform admin ──────────────────────────────────────────────────────────
-function OrgAdminRow({ org, plans }: { org: { id: string; name: string; city: string; plan_code: string; balance: number; active_users: number; status: string }; plans: string[] }) {
+function OrgAdminRow({ org, plans }: { org: AdminOrg; plans: string[] }) {
   const [plan, setPlan] = useState(org.plan_code);
   const [delta, setDelta] = useState("");
   const [note, setNote] = useState("");
@@ -330,6 +337,7 @@ function OrgAdminRow({ org, plans }: { org: { id: string; name: string; city: st
             <Button type="submit" variant="secondary" loading={adjust.isPending}>Adjust</Button>
           </div>
         </form>
+        <RenewalControls org={org} />
       </CardBody>
     </Card>
   );
@@ -344,6 +352,11 @@ export function PlatformAdminPage() {
   return (
     <>
       <PageHeader title="Platform admin" description="SpecRuby operator tools: organisations, plans and credits. Every change is written to that organisation's audit log." />
+      <div className="mb-6 space-y-4">
+        <PlatformStats />
+        <PlanRequests />
+        <BenchmarkAdmin />
+      </div>
       <FilterBar><SearchInput value={q} onChange={setQ} placeholder="Search organisations…" label="Search organisations" /></FilterBar>
       <div className="space-y-4">
         {rows.length ? rows.map((o) => <OrgAdminRow key={o.id} org={o} plans={["starter", "growth", "enterprise"]} />) : <EmptyState title="No organisations match" />}

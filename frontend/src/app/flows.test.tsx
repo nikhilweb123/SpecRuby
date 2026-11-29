@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { DEMO_CUSTOMER, DEMO_RFQ } from "../demo/ids";
-import { getDb } from "../demo/store";
 import { CUSTOMERS, characteristic, installFakeApi, meFor, rfq } from "../test/fakeApi";
 import { renderApp, resetDemo } from "../test/utils";
 
@@ -129,7 +128,6 @@ describe("RFQs", () => {
     expect(api.calls.find((c) => c.method === "POST" && c.path === "/rfqs")?.body).toMatchObject({
       customer_id: DEMO_CUSTOMER(2), part_name: "Valve body", quantities: [100, 250], due_date: "2026-12-20",
     });
-    await waitFor(() => expect(getDb().rfqs.some((r) => r.id === created.id)).toBe(true)); // mirrored for demo modules
   });
 
   it("sends list filters to the server", async () => {
@@ -153,15 +151,15 @@ describe("RFQs", () => {
     expect(api.calls.some((c) => c.path === `/rfqs/${DEMO_RFQ(3)}/status`)).toBe(true);
   });
 
-  it("checks the demo-module quoting precondition before calling the API", async () => {
+  it("leaves the quoting precondition to the server and shows its message", async () => {
     const user = userEvent.setup();
     const api = installFakeApi(meFor("estimator"));
     api.on("GET", `/rfqs/${DEMO_RFQ(6)}`, () => [200, rfq(6, { status: "approved" })]);
+    api.on("POST", /\/status$/, () => [409, { error: { code: "PRECONDITION", message: "Send a quotation first", request_id: "r" } }]);
     renderApp(`/rfqs/${DEMO_RFQ(6)}`);
     await user.selectOptions(await screen.findByLabelText("Change status"), "quoted");
     await user.click(screen.getByRole("button", { name: "Update" }));
-    expect(await screen.findByText("Send a quotation before marking the RFQ as quoted")).toBeInTheDocument();
-    expect(api.calls.some((c) => c.path.endsWith("/status"))).toBe(false);
+    expect(await screen.findByText("Send a quotation first")).toBeInTheDocument();
   });
 
   it("changes status through the API", async () => {

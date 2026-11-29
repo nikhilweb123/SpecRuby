@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Pencil } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { useAuth } from "../../app/auth";
@@ -11,7 +11,6 @@ import { Select } from "../../components/ui/Form";
 import { Tabs } from "../../components/ui/Tabs";
 import { EmptyState, ErrorState, Spinner } from "../../components/ui/States";
 import { STATUS_TRANSITIONS } from "../../demo/rules";
-import { statusPrecondition, syncRfq } from "../../demo/service";
 import type { Rfq, RfqStatus } from "../../demo/types";
 import { analysisApi, documentApi, estimateApi, orgApi, rfqApi } from "../../lib/backend";
 import { formatDate, formatDateTime, humanize } from "../../lib/format";
@@ -29,12 +28,8 @@ import { VaveTab } from "./VaveTab";
 function StatusControl({ rfq }: { rfq: Rfq }) {
   const [target, setTarget] = useState<RfqStatus | "">("");
   const mutation = useAppMutation(
-    async (to: RfqStatus) => {
-      // Demo-module preconditions (estimate/quotation exist) are checked here; the API enforces the workflow graph.
-      const blocked = statusPrecondition(rfq.id, to);
-      if (blocked) throw new Error(blocked);
-      return rfqApi.changeStatus(rfq.id, to);
-    },
+    // The server enforces the workflow and its preconditions.
+    (to: RfqStatus) => rfqApi.changeStatus(rfq.id, to),
     {
       success: (r) => `Status changed to ${humanize(r.status)}`,
       onSuccess: () => setTarget(""),
@@ -159,10 +154,6 @@ export function RfqDetailPage() {
   const rfq = useQuery({ queryKey: ["rfq", id], queryFn: () => rfqApi.get(id) });
   const customers = useCustomers();
   const members = useQuery({ queryKey: ["members"], queryFn: orgApi.members, enabled: can("users:manage") });
-  // Mirror the live RFQ into the browser store so the demo tabs (documents, analysis, …) can reference it.
-  useEffect(() => {
-    if (rfq.data) syncRfq(rfq.data);
-  }, [rfq.data]);
   const tab = TABS.some((t) => t.id === params.get("tab")) ? (params.get("tab") as string) : "overview";
 
   if (rfq.isPending) return <Spinner />;

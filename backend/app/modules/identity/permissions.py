@@ -8,9 +8,12 @@ Permission = Literal[
     "analysis:review",
     "engineering:approve",
     "quote:write",
+    "quote:approve",
+    "templates:write",
     "masters:write",
     "users:manage",
     "org:manage",
+    "billing:manage",
     "audit:view",
 ]
 
@@ -22,14 +25,27 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "analysis:review",
             "engineering:approve",
             "quote:write",
+            "quote:approve",
+            "templates:write",
+            "masters:write",
+            "users:manage",
+            "org:manage",
+            "billing:manage",
+            "audit:view",
+        }
+    ),
+    "org_admin": frozenset(
+        {
+            "rfq:read",
+            "rfq:write",
+            "quote:write",
+            "quote:approve",
+            "templates:write",
             "masters:write",
             "users:manage",
             "org:manage",
             "audit:view",
         }
-    ),
-    "org_admin": frozenset(
-        {"rfq:read", "rfq:write", "quote:write", "masters:write", "users:manage", "org:manage", "audit:view"}
     ),
     "engineer": frozenset({"rfq:read", "rfq:write", "analysis:review", "engineering:approve", "quote:write"}),
     "estimator": frozenset({"rfq:read", "rfq:write", "quote:write"}),

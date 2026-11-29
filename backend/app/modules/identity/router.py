@@ -117,7 +117,10 @@ def switch_organization(
 def forgot_password(data: ForgotPasswordRequest, db: Session = Depends(get_db)):
     service.request_password_reset(db, data.email)
     db.commit()
-    return {"message": "If an account exists for that email, a reset link has been sent."}
+    # The same wording for every address, so it can't be used to discover accounts.
+    if get_settings().is_production:
+        return {"message": "Password reset by email isn't available yet. Contact SpecRuby support."}
+    return {"message": "Development mode: if the account exists, its reset link is in the API server log."}
 
 
 @auth_router.post(

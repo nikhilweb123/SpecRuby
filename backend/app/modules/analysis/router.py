@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime
 from typing import Literal
@@ -17,6 +18,7 @@ from app.modules.documents.service import get_document
 from app.modules.identity.deps import AuthContext, require
 from app.modules.identity.models import User
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["analysis"])
 
 CHARACTERISTIC_TYPES = Literal[
@@ -176,7 +178,16 @@ def start_analysis(
 
     job = service.start_job(db, ctx, rfq_id, data.document_ids)
     db.commit()  # the worker must see the job before it starts
-    run_drawing_analysis.delay(str(job.id))
+    try:
+        run_drawing_analysis.delay(str(job.id))
+    except Exception as exc:  # broker errors come in many types; the charge must never be left behind
+        logger.exception("could not queue analysis job")
+        service.abandon_unqueued(db, job.id)
+        raise AppError(
+            "The analysis service is unavailable. You have not been charged.",
+            code="QUEUE_UNAVAILABLE",
+            status_code=503,
+        ) from exc
     db.refresh(job)
     return job
 
@@ -261,6 +272,8 @@ def page_image(
         png = render_page_png(document.detected_type, get_storage().get(document.object_key), page)
     except (IndexError, ValueError) as exc:
         raise AppError(str(exc), code="NO_PREVIEW", status_code=404) from exc
+    except RuntimeError as exc:  # PyMuPDF's errors for damaged files
+        raise AppError("This document can't be previewed", code="NO_PREVIEW", status_code=404) from exc
     return Response(
         content=png,
         media_type="image/png",

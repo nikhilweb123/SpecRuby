@@ -20,7 +20,8 @@ const DEMO_ACCOUNTS: { email: string; role: Role; name: string }[] = [
   { email: "viewer@demo.example.com", role: "viewer", name: "Neha Joshi" },
   { email: "platform@demo.example.com", role: "platform_admin", name: "SpecRuby Support" },
 ];
-const SHOW_DEMO_ACCOUNTS = import.meta.env.VITE_SHOW_DEMO_ACCOUNTS !== "false";
+// Never on a production build unless someone turns it on deliberately.
+const SHOW_DEMO_ACCOUNTS = import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_ACCOUNTS === "true";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function message(e: unknown) {
@@ -234,10 +235,10 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AuthLayout title="Reset your password" subtitle="We'll send a one-time reset link to your email.">
+    <AuthLayout title="Reset your password" subtitle="Request a one-time password reset link.">
       {done ? (
-        <Alert tone="info" title="Check your email">
-          {done} The link is valid for 30 minutes. (Email delivery isn't configured yet; in development the link is written to the API server log.)
+        <Alert tone="info" title="Request received">
+          {done}
         </Alert>
       ) : (
         <form onSubmit={submit} className="space-y-4" noValidate>

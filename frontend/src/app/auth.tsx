@@ -2,7 +2,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import { setActor } from "../demo/store";
 import type { Role } from "../demo/types";
 import { hasSessionHint, refreshSession, setSessionLostHandler } from "../lib/api";
 import { type Me, type Organization, authApi } from "../lib/backend";
@@ -13,9 +12,12 @@ export type Permission =
   | "analysis:review"
   | "engineering:approve"
   | "quote:write"
+  | "quote:approve"
+  | "templates:write"
   | "masters:write"
   | "users:manage"
   | "org:manage"
+  | "billing:manage"
   | "audit:view"
   | "platform:admin";
 
@@ -63,7 +65,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const apply = useCallback(
     (next: Me | null) => {
       setMe(next);
-      setActor(next ? next.user.full_name : "System");
       return next ? toUser(next) : null;
     },
     [],

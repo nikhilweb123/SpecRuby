@@ -23,6 +23,10 @@ celery_app.conf.update(
     enable_utc=True,
     task_acks_late=True,  # a task lost when a worker dies is redelivered (tasks must be idempotent)
     task_reject_on_worker_lost=True,
+    task_soft_time_limit=15 * 60,  # raises inside the task, which fails the job and refunds it
+    task_time_limit=16 * 60,
+    broker_transport_options={"max_retries": 1},  # fail fast so the API can report an unavailable queue
+    task_publish_retry_policy={"max_retries": 1},
     worker_prefetch_multiplier=1,  # analysis tasks are long; don't hoard them
     task_default_queue="default",
     task_routes={"analysis.*": {"queue": "analysis"}, "documents.*": {"queue": "documents"}},

@@ -119,6 +119,8 @@ Request lines may reference masters (`material_id`, `machine_id`, `tool_id`, `pr
 - POST `/rfqs/{id}/vave/analyze` `{estimate_id}` → suggestions (each with a calculated alternative estimate)
 - GET `/rfqs/{id}/vave` · PATCH `/vave/{sid}` accept/reject (E)
 
+> **As built (11–13).** The five sections below describe the original design. The implemented routes differ; the authoritative list is the OpenAPI schema at `/api/v1/openapi.json` (non-production).
+
 ### Quotations `/quotations`, `/quotation-templates`
 - POST `/rfqs/{id}/quotations` `{estimate_id, template_id, quantities, terms, valid_until}` → draft
 - GET `/quotations` (filters) · GET/PATCH `/quotations/{qid}` (draft only)
@@ -148,14 +150,6 @@ Request lines may reference masters (`material_id`, `machine_id`, `tool_id`, `pr
 - CRUD `/admin/plans` · CRUD `/admin/benchmark-datasets` + import
 - CRUD `/admin/machine-types`, `/admin/operation-types`, `/admin/cities`
 - GET `/admin/jobs?status=failed` · GET `/admin/usage`
-
-### Calculations `/calculations` (implemented; stateless, persist nothing)
-| Method | Path | Purpose |
-|---|---|---|
-| POST | /calculations/assembly-cost | BOM roll-up, ≤ 50 lines. 422 `MISSING_CHILD_COSTS` names parts without a cost |
-| POST | /calculations/quotation-totals | Line totals, subtotal, GST and grand total (half-up to paise) |
-
-Piece cost moved to `/rfqs/{id}/estimates/preview` in Phase 7. Amounts are returned as decimal **strings**. Phase 4 puts these behind authentication.
 
 ### System
 - GET `/health` (liveness) · GET `/health/ready` (DB, Redis, storage checks)

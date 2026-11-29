@@ -332,3 +332,76 @@ def test_engineering_is_isolated(two_orgs):
     ).json()
     ops = [{**plan["operations"][0], "machine_id": b_machine["id"]}]
     assert a.put(f"{API}/process-plans/{plan['id']}", json={"operations": ops}).status_code == 422
+
+
+def test_quotations_assemblies_benchmarks_and_reports_are_isolated(two_orgs, invite_member):
+    from tests.integration.commercial_helpers import ok, quotable
+
+    a, b = two_orgs["a_owner"], two_orgs["b_owner"]
+    rfq, estimate, customer, _ = quotable(a, quantities=[10], customer=two_orgs["a_customer"], part_number="A-SECRET")
+    template = ok(a.post(f"{API}/quotation-templates", json={"name": "A format", "customer_id": customer["id"]}), 201)
+    quote = ok(a.post(f"{API}/rfqs/{rfq['id']}/quotations", json={"estimate_id": estimate["id"]}), 201)
+    ok(a.post(f"{API}/quotations/{quote['id']}/send"))
+    row = {
+        "key": "1",
+        "part_name": "A child",
+        "quantity": 1,
+        "cost_source": "estimate",
+        "estimate_id": estimate["id"],
+    }
+    asm_body = {"assembly_number": "A-1", "name": "A unit", "items": [row], "overhead_pct": "0", "profit_pct": "0"}
+    assembly = ok(a.post(f"{API}/assemblies", json=asm_body), 201)
+    asm_estimate = ok(a.post(f"{API}/assemblies/{assembly['id']}/estimates", json={}), 201)
+
+    for s in (b, two_orgs["b_viewer"]):
+        for path in ("quotations", "quotation-templates", "assemblies", "assemblies/linkable-estimates"):
+            assert ok(s.get(f"{API}/{path}")) == [], path
+        for path in (
+            f"quotations/{quote['id']}",
+            f"quotations/{quote['id']}/document",
+            f"assemblies/{assembly['id']}",
+            f"assemblies/{assembly['id']}/estimates",
+        ):
+            assert s.get(f"{API}/{path}").status_code == 404, path
+        assert s.get(f"{API}/quotations", params={"rfq_id": rfq["id"]}).status_code == 404
+        assert ok(s.get(f"{API}/quotations", params={"customer_id": customer["id"]})) == []
+        assert s.get(f"{API}/estimates/{estimate['id']}/benchmark", params={"city": "Pune"}).status_code == 404
+        assert ok(s.get(f"{API}/reports/win-loss"))["summary"]["quoted"] == 0
+        assert ok(s.get(f"{API}/reports/quoted-value"))["rows"] == []
+        assert ok(s.get(f"{API}/reports/turnaround"))["rows"] == []
+        assert ok(s.get(f"{API}/reports/part-history", params={"part_number": "A-SECRET"}))["rows"] == []
+        assert ok(s.get(f"{API}/reports/part-numbers")) == []
+
+    body = {"estimate_id": estimate["id"]}
+    for method, path, payload in (
+        ("post", f"/rfqs/{rfq['id']}/quotations", body),
+        ("post", f"/rfqs/{rfq['id']}/quotations/preview", body),
+        ("put", f"/quotations/{quote['id']}", body),
+        ("post", f"/quotations/{quote['id']}/send", None),
+        ("post", f"/quotations/{quote['id']}/revise", None),
+        ("post", f"/quotations/{quote['id']}/outcome", {"outcome": "rejected"}),
+        ("put", f"/quotation-templates/{template['id']}", {"name": "hijack"}),
+        ("delete", f"/quotation-templates/{template['id']}", None),
+        ("post", "/quotation-templates", {"name": "x", "customer_id": customer["id"]}),
+        ("put", f"/assemblies/{assembly['id']}", {**asm_body, "items": [], "edit_version": 1}),
+        ("delete", f"/assemblies/{assembly['id']}", None),
+        ("post", f"/assemblies/{assembly['id']}/estimates", {}),
+        ("post", f"/assemblies/{assembly['id']}/estimates/preview", {}),
+        ("post", f"/assembly-estimates/{asm_estimate['id']}/approve", None),
+        # B can't link A's estimate or RFQ into B's own BOM
+        ("post", "/assemblies", asm_body),
+        ("post", "/assemblies", {**asm_body, "items": [], "rfq_id": rfq["id"]}),
+        # B can't quote its own RFQ from A's estimate or template
+        ("post", f"/rfqs/{two_orgs['b_rfq']['id']}/quotations", body),
+    ):
+        r = getattr(b, method)(f"{API}{path}", **({"json": payload} if payload is not None else {}))
+        assert r.status_code == 404, (method, path, r.text)
+    upload = {"file": ("x.xlsx", b"x", "application/octet-stream")}
+    assert b.post(f"{API}/assemblies/{assembly['id']}/import", files=upload).status_code == 404
+
+    request = ok(a.post(f"{API}/subscription/change-requests", json={"plan_code": "growth"}), 201)
+    assert b.delete(f"{API}/subscription/change-requests/{request['id']}").status_code == 404
+    assert ok(b.get(f"{API}/subscription"))["pending_request"] is None
+    for path in ("plan-requests", "benchmark-datasets", "analytics"):
+        assert b.get(f"{API}/admin/{path}").status_code == 403
+    assert ok(a.get(f"{API}/quotations/{quote['id']}"))["status"] == "sent"

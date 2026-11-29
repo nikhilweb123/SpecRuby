@@ -3,10 +3,8 @@
 Manufacturing RFQ automation and cost estimation for SME manufacturers: engineering drawings in,
 cost estimates, feasibility reports, process plans and quotations out.
 
-**Status:** Phases 1, 2, 4, 5 and 6 are complete. Accounts, organisations, roles, invitations, subscriptions,
-credits, customers, RFQs, documents (encrypted at rest), drawing analysis with engineer review, and the audit log
-are **live** (PostgreSQL, tenant-isolated).
-The remaining modules still run as browser **demo modules**. See [docs/DEVELOPMENT_PHASES.md](docs/DEVELOPMENT_PHASES.md).
+**Status:** Phases 1–10 are complete. Phases 11–13 (quotations, assemblies, benchmarking and reports) are implemented
+but not yet accepted. **The application is not production ready**, and parts of it are not yet verified.
 
 ## What is live and what is demo
 
@@ -17,10 +15,9 @@ The remaining modules still run as browser **demo modules**. See [docs/DEVELOPME
 | RFQ documents: upload, revisions, download, removal | **Live API**. Content-checked (magic bytes must match the extension and type), 50 MB limit, AES-256-GCM encrypted at rest, download audited, removal soft-deleted and audited |
 | Machines, materials, secondary processes, cutting tools and their effective-dated rates | **Live API**. Rates are never edited: a new rate takes effect on its date, and history is kept |
 | Cost estimates | **Live API**. Decimal engine (`backend/engines/costing/estimate.py`): material with wastage and scrap credit, machine and labour time, setup spread over the batch, tooling, one-time costs, secondary operations (per piece, per kg or per batch with a minimum charge), rejection, overhead and profit, for several quantities. Every line shows its formula. Versions snapshot their inputs and rate sources, can be compared, and are approved by an engineer |
-| Assembly cost, quotation totals | **Live API** (`/api/v1/calculations/*`, Decimal engines) |
+| Quotations, customer-specific templates, assembly (BOM) costing, subscriptions, benchmarks, reports | **Live API** (not yet accepted) |
 | Drawing analysis and engineer review | **Live API + Celery worker**. PDF text layer, OCR for scans and images (RapidOCR, offline), DXF text and dimension entities. Deterministic parser; every value keeps its source page, region, raw text and confidence; gap and conflict findings; confirm, correct (original kept), reject, manual entry; page preview with highlight; 10 credits per drawing, refunded on failure |
 | Process plans, tool and gauge requirements, feasibility, quality plans, VA/VE | **Live API**, engineer-approved and versioned. Engines in `backend/engines/engineering/` read only engineer-confirmed drawing values and the machine, tool and gauge masters; every result lists its assumptions and risks. VA/VE savings are the difference of two cost-engine runs |
-| Quotations | Browser demo module (`localStorage`), attached to live RFQ ids. Phase 11 makes it live |
 
 ### Demo company
 

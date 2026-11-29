@@ -61,7 +61,14 @@ def test_docs_disabled_in_production(monkeypatch):
     from app.core.config import get_settings
     from app.main import create_app
 
-    monkeypatch.setenv("ENVIRONMENT", "production")
+    for name, value in {
+        "ENVIRONMENT": "production",
+        "SECRET_KEY": "k3J9-vQ2mZ8xW5tR7yU1iO4pA6sD0fGhLcXbNnMq",
+        "PUBLIC_APP_URL": "https://app.example.com",
+        "CORS_ORIGINS": "https://app.example.com",
+        "CELERY_TASK_ALWAYS_EAGER": "false",
+    }.items():
+        monkeypatch.setenv(name, value)
     get_settings.cache_clear()
     try:
         from fastapi.testclient import TestClient

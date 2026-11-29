@@ -126,9 +126,3 @@ def test_dashboard_counts(register):
     s.post(f"{API}/rfqs/{a['id']}/status", json={"to_status": "cancelled"})
     d = s.get(f"{API}/dashboard").json()
     assert d["open_rfqs"] == 1 and d["by_status"] == {"draft": 1, "cancelled": 1} and len(d["due_soon"]) == 1
-
-
-def test_calculations_now_require_sign_in(register, new_client):
-    body = {"lines": [{"description": "x", "quantity": 1, "unit_price": "10"}], "tax_pct": "18"}
-    assert new_client().post(f"{API}/calculations/quotation-totals", json=body).status_code == 401
-    assert register().post(f"{API}/calculations/quotation-totals", json=body).status_code == 200

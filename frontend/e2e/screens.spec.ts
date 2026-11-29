@@ -63,6 +63,9 @@ test("tour every screen without errors or overflow", async ({ page }, info) => {
   const screens: [string, string, RegExp][] = [
     ["RFQs", "03-rfqs", /^RFQs$/],
     ["Quotations", "04-quotations", /^Quotations$/],
+    ["Assemblies", "04b-assemblies", /^Assemblies$/],
+    ["Reports", "04c-reports", /^Reports$/],
+    ["Benchmarks", "04d-benchmarks", /^Benchmarks$/],
     ["Machines", "05-machines", /^Machines$/],
     ["Materials & rates", "06-materials", /^Materials & rates$/],
     ["Users & roles", "07-users", /^Users & roles$/],
@@ -162,9 +165,19 @@ test("tour every screen without errors or overflow", async ({ page }, info) => {
   await page.keyboard.press("Escape");
   await shot(page, "19-review-pending", p);
   await noHorizontalOverflow(page);
-  await page.goto("/quotations/qt1");
-  await expect(page.getByText("QUOTATION", { exact: true })).toBeVisible();
+  await page.goto("/quotations");
+  await page.getByRole("link", { name: /^Q-\d{4}-\d{4} R\d+$/ }).first().click();
+  await expect(page.getByRole("table", { name: "Price summary by quantity" })).toBeVisible();
   await shot(page, "20-quotation-doc", p);
+  await noHorizontalOverflow(page);
+  await page.goto("/quotation-templates");
+  await expect(page.getByRole("heading", { level: 1, name: "Quotation templates" })).toBeVisible();
+  await shot(page, "21-quotation-templates", p);
+  await noHorizontalOverflow(page);
+  await page.goto("/assemblies");
+  await page.getByRole("link", { name: /ASM-DEMO-01/ }).click();
+  await expect(page.getByRole("button", { name: "Add BOM row" })).toBeVisible();
+  await shot(page, "22-assembly", p);
   await noHorizontalOverflow(page);
 
   // Modal on a small screen

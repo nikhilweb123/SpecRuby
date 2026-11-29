@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.logging import request_id_var
@@ -80,6 +81,13 @@ def register_error_handlers(app: FastAPI) -> None:
             for err in exc.errors()
         ]
         return JSONResponse(error_body("VALIDATION_ERROR", "Request validation failed", details), status_code=422)
+
+    @app.exception_handler(DataError)
+    async def handle_data_error(_: Request, exc: DataError) -> JSONResponse:
+        # The database refused a value that passed schema validation (a NUL byte, a number out of range).
+        # The request's transaction is rolled back; nothing from the database is echoed to the client.
+        logger.warning("database rejected a value: %s", type(exc.orig).__name__)
+        return JSONResponse(error_body("INVALID_INPUT", "A value in the request can't be stored"), status_code=422)
 
     @app.exception_handler(Exception)
     async def handle_unexpected(_: Request, exc: Exception) -> JSONResponse:

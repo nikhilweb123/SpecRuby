@@ -11,7 +11,7 @@ import sys
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -207,6 +207,7 @@ def _wipe(db: Session) -> None:
     storage = get_storage()
     for key in db.scalars(select(Document.object_key).where(Document.organization_id == DEMO_ORG_ID)):
         storage.delete(key)
+    from app.modules.assemblies.models import Assembly, AssemblyEstimate
     from app.modules.costing.models import (
         CostEstimate,
         CuttingTool,
@@ -219,8 +220,20 @@ def _wipe(db: Session) -> None:
         SecondaryProcess,
     )
     from app.modules.engineering.models import FeasibilityReport, ProcessPlan, QualityPlan, VaveProposal
+    from app.modules.quotations.models import Quotation, QuotationSequence, QuotationTemplate
+    from app.modules.subscriptions.models import PlanChangeRequest
 
+    for key_column in (Quotation.pdf_object_key, Quotation.xlsx_object_key):
+        for key in db.scalars(select(key_column).where(Quotation.organization_id == DEMO_ORG_ID)):
+            if key:
+                storage.delete(key)
     for model in (
+        Quotation,
+        QuotationTemplate,
+        QuotationSequence,
+        AssemblyEstimate,
+        Assembly,
+        PlanChangeRequest,
         VaveProposal,
         FeasibilityReport,
         QualityPlan,
@@ -245,6 +258,13 @@ def _wipe(db: Session) -> None:
         db.execute(delete(model).where(model.organization_id == DEMO_ORG_ID))
     db.execute(delete(Organization).where(Organization.id == DEMO_ORG_ID))
     ids = [_id(30000000, n) for n, *_ in DEMO_USERS] + [_id(30000000, PLATFORM_ADMIN[0])]
+    # Benchmark datasets are platform-wide: drop the demo one and detach any other made by a demo user.
+    from app.modules.benchmarks.models import BenchmarkDataset
+    from app.modules.quotations.demo_seed import DATASET_NAME
+
+    db.execute(delete(BenchmarkDataset).where(BenchmarkDataset.name == DATASET_NAME))
+    db.execute(update(BenchmarkDataset).where(BenchmarkDataset.created_by.in_(ids)).values(created_by=None))
+    db.execute(delete(AuditLog).where(AuditLog.actor_user_id.in_(ids), AuditLog.organization_id.is_(None)))
     db.execute(delete(User).where(User.id.in_(ids)))
 
 
@@ -346,10 +366,12 @@ def seed_demo(db: Session, reset: bool) -> str:
             created_at=created,
             updated_at=created,
         )
+        if status in ("quoted", "won"):
+            rfq.status = "approved"
         db.add(rfq)
         db.flush()
         previous = None
-        for seq, to in enumerate(["draft", *PATHS[status]]):
+        for seq, to in enumerate(["draft", *PATHS[rfq.status]]):
             db.add(
                 RfqStatusHistory(
                     organization_id=org.id,
@@ -388,12 +410,16 @@ def seed_demo(db: Session, reset: bool) -> str:
     seed_gauges(db, org.id)
     engineer = db.get(User, _id(30000000, 3))
     verdicts = seed_engineering(db, org.id, engineer, lambda n: _id(20000000, n))
+    from app.modules.quotations.demo_seed import seed_commercial
+
+    issued = seed_commercial(db, org.id, owner_id, lambda n: _id(20000000, n), _id(10000000, 1))
     db.commit()
     checked = ", ".join(f"RFQ-{1000 + n} {v}" for n, v in verdicts.items())
     priced = "; ".join(f"RFQ-{1000 + n} INR {p['price_per_piece']}/pc x {p['quantity']}" for n, p in prices.items())
     return (
         f"Demo organisation created ({analysed} drawings analysed by the real pipeline; approved estimates: "
-        f"{priced}; feasibility: {checked}). Sign in as owner@demo.example.com / demo123."
+        f"{priced}; feasibility: {checked}; quotations {', '.join(issued)}). "
+        "Sign in as owner@demo.example.com / demo123."
     )
 
 

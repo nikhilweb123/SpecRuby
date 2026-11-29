@@ -12,7 +12,7 @@ from app.modules.identity.deps import AuthContext
 from app.modules.identity.models import Membership, Organization, User
 from app.modules.rfqs.models import STATUS_TRANSITIONS, Customer, Rfq, RfqStatusHistory
 from app.modules.rfqs.schemas import CustomerIn, CustomerUpdate, RfqCreate, RfqUpdate, StatusHistoryOut
-from app.modules.subscriptions.service import PlanLimitError, current_plan
+from app.modules.subscriptions.service import PlanLimitError, current_plan, ensure_active, lock_limits
 
 
 class InvalidTransitionError(AppError):
@@ -126,6 +126,8 @@ def _check_assignee(db: Session, ctx: AuthContext, user_id: uuid.UUID | None) ->
 
 
 def _enforce_monthly_limit(db: Session, ctx: AuthContext) -> None:
+    lock_limits(db, ctx.org_id)
+    ensure_active(db, ctx.org_id)
     _, plan = current_plan(db, ctx.org_id)
     month_start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     created = (
@@ -215,6 +217,14 @@ def change_status(db: Session, ctx: AuthContext, rfq_id: uuid.UUID, to_status: s
         allowed = ", ".join(STATUS_TRANSITIONS[rfq.status]) or "none"
         raise InvalidTransitionError(f"Cannot move from {rfq.status} to {to_status} (allowed: {allowed})")
     _check_status_preconditions(db, ctx, rfq, to_status)
+    apply_status(db, ctx, rfq, to_status, comment)
+    return rfq
+
+
+def apply_status(db: Session, ctx: AuthContext, rfq: Rfq, to_status: str, comment: str) -> None:
+    """Move an already-locked RFQ and record history + audit. Callers have checked their own preconditions."""
+    if to_status not in STATUS_TRANSITIONS[rfq.status]:
+        raise InvalidTransitionError(f"Cannot move from {rfq.status} to {to_status}")
     from_status = rfq.status
     sequence = (
         db.scalar(select(func.count()).select_from(RfqStatusHistory).where(RfqStatusHistory.rfq_id == rfq.id)) or 0
@@ -241,12 +251,24 @@ def change_status(db: Session, ctx: AuthContext, rfq_id: uuid.UUID, to_status: s
         entity_label=rfq.rfq_number,
         detail=f"Status {from_status} → {to_status}" + (f": {comment}" if comment else ""),
     )
-    return rfq
+    db.flush()
 
 
 def _check_status_preconditions(db: Session, ctx: AuthContext, rfq: Rfq, to_status: str) -> None:
     """Server-side workflow rules that depend on other modules' data."""
     from app.modules.costing.models import CostEstimate  # local import: avoid a module cycle
+    from app.modules.quotations.models import Quotation
+
+    if to_status in ("quoted", "won"):
+        needed = ("sent", "accepted") if to_status == "quoted" else ("accepted",)
+        found = db.scalar(
+            select(Quotation.id)
+            .where(Quotation.rfq_id == rfq.id, Quotation.organization_id == ctx.org_id, Quotation.status.in_(needed))
+            .limit(1)
+        )
+        if found is None:
+            message = "Send a quotation first" if to_status == "quoted" else "Record the accepted quotation first"
+            raise InvalidTransitionError(message, code="PRECONDITION")
 
     estimates = select(CostEstimate.id).where(CostEstimate.rfq_id == rfq.id, CostEstimate.organization_id == ctx.org_id)
     if to_status == "costed" and db.scalar(estimates.limit(1)) is None:

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -35,6 +35,33 @@ class Subscription(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (CheckConstraint("status IN ('trial','active','past_due','cancelled')", name="status"),)
+
+
+class PlanChangeRequest(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """An owner asks for an upgrade or downgrade; a platform admin applies or declines it (payment is handled
+    outside the product until a gateway is connected)."""
+
+    __tablename__ = "plan_change_requests"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    from_plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plans.id"))
+    to_plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plans.id"))
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    note: Mapped[str] = mapped_column(String(500), default="")
+    decision_note: Mapped[str] = mapped_column(String(500), default="")
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','approved','declined','cancelled')", name="status"),
+        Index(
+            "uq_plan_change_requests_one_pending",
+            "organization_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
 
 
 class CreditEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):

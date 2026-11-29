@@ -11,6 +11,12 @@ from app.core.logging import request_id_var
 
 logger = logging.getLogger("specruby.access")
 _VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+# One-time tokens that appear in a URL path must not reach the logs.
+_SECRET_PATH = re.compile(r"(/auth/invitations/)(?!accept$)[^/]+")
+
+
+def loggable_path(path: str) -> str:
+    return _SECRET_PATH.sub(r"\1[redacted]", path)
 
 
 class RequestContextMiddleware:
@@ -43,7 +49,7 @@ class RequestContextMiddleware:
                 "request",
                 extra={
                     "method": scope["method"],
-                    "path": scope["path"],
+                    "path": loggable_path(scope["path"]),
                     "status": status,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },
