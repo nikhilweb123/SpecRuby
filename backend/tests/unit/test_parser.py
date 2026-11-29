@@ -128,3 +128,42 @@ def test_gaps_unreadable_drawing():
 def test_gaps_respect_engineer_confirmed_values():
     findings = find_gaps([], True, 1, frozenset({"material", "general_tolerance", "surface_finish", "diameter"}))
     assert findings == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "MATL: EN8 (080M40)",  # was also read as a diameter 80 with fit "M40"
+        "MATL: EN8(080M40)",
+        "080M40",
+        "MATERIAL: 070M20",  # grade not in the known list
+        "MATL: 080M15",  # "M15" looks like a valid fit grade: the material label must claim it
+        "EN19 (709M40)",
+        "(817M40)",
+        "EN24 817M40",
+    ],
+)
+def test_material_designations_are_never_read_as_dimensions(text):
+    values = parse_span(span(text, method="ocr", confidence=0.97))
+    assert not [v for v in values if v.characteristic_type == "diameter"], values
+
+
+@pytest.mark.parametrize(
+    ("text", "nominal", "fit"),
+    [
+        ("Bore 40 H7", "40", "H7"),
+        ("040 H7", "40", "H7"),  # Ø read as a zero
+        ("O35 k6", "35", "k6"),
+        ("120H11", "120", "H11"),
+        ("25 H18", "25", "H18"),  # the coarsest ISO 286 tolerance grade
+        ("MATL: EN8  Bore 40 H7", "40", "H7"),  # a material on the same line doesn't hide a real size
+    ],
+)
+def test_real_fits_are_still_proposed_when_ocr_loses_the_diameter_symbol(text, nominal, fit):
+    found = [v for v in parse_span(span(text, method="ocr", confidence=0.97)) if v.characteristic_type == "diameter"]
+    assert [(v.nominal_value, v.fit_code, v.inferred) for v in found] == [(nominal, fit, True)], found
+
+
+def test_material_is_still_read_alongside_the_fix():
+    v = only("MATL: EN8 (080M40)", method="ocr", confidence=0.97)
+    assert (v.characteristic_type, v.text_value) == ("material", "EN8 (080M40)")

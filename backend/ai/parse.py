@@ -9,6 +9,7 @@ Rules (REQUIREMENTS FR-05, master rule "never invent engineering values"):
 """
 
 import re
+import string
 import unicodedata
 
 from ai.types import ExtractedValue, TextSpan
@@ -112,6 +113,20 @@ _BLOCK = re.compile(r"\b(?P<a>\d{2,4})\s*[xX]\s*(?P<b>\d{2,4})\s*[xX]\s*(?P<c>\d
 _HOLES = re.compile(r"\b(?P<n>\d+)\s*[xX]\s*" + DIA + r"\s*(?P<d>" + NUM + r")", re.I)
 
 
+MAX_IT_GRADE = 18  # ISO 286 tolerance grades end at IT18, so "M40" (as in the steel 080M40) is not a fit
+
+
+def _material_text(text: str) -> list[tuple[int, int]]:
+    """Character ranges that name a material. They are claimed first, so no dimension rule can re-read the digits
+    of a grade such as 080M40."""
+    ranges = [m.span() for pattern, _ in MATERIAL_GRADES for m in re.finditer(pattern, text, re.I)]
+    for m in _MATERIAL_LABEL.finditer(text):
+        grade = re.match(r"\S+", m.group("value"))  # an unlisted grade: the word right after the label
+        if grade:
+            ranges.append((m.start("value"), m.start("value") + grade.end()))
+    return ranges
+
+
 def _tol(pm: str | None, up: str | None, lo: str | None) -> tuple[str | None, str | None]:
     if pm:
         return _num(pm), f"-{_num(pm)}"
@@ -139,6 +154,7 @@ def parse_span(span: TextSpan) -> list[ExtractedValue]:
     if span.kind == "dimension" and re.fullmatch(NUM, text):
         return [ExtractedValue("linear_dim", "Dimension (CAD)", text, span, 0.95, nominal_value=_num(text), unit="mm")]
     out.extend(_material(span, text))
+    taken.extend(_material_text(text))
     for m in _GENERAL_TOL.finditer(text):
         add(
             m,
@@ -198,7 +214,7 @@ def parse_span(span: TextSpan) -> list[ExtractedValue]:
         # diameter: marked inferred, low certainty, raw text kept, for the engineer to confirm. Without a fit code a
         # bare number is never turned into a dimension. A lost "±" ("28-0.05") is left unparsed (it is ambiguous).
         for m in _OCR_DIA.finditer(text):
-            if free(m):
+            if free(m) and int(m.group("fit").lstrip(string.ascii_letters)) <= MAX_IT_GRADE:
                 add(
                     m,
                     ExtractedValue(
