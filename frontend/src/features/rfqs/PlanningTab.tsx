@@ -22,6 +22,7 @@ import {
 } from "../../demo/service";
 import { newId } from "../../demo/store";
 import type { Operation, QualityItem, Rfq } from "../../demo/types";
+import { analysisApi } from "../../lib/backend";
 import { formatDateTime, humanize } from "../../lib/format";
 import { useAppMutation } from "../../lib/mutation";
 
@@ -171,7 +172,7 @@ export function PlanningTab({ rfq }: { rfq: Rfq }) {
   const generate = useAppMutation(() => generatePlan(rfq.id), { success: "Template plan created. Enter setup and cycle times for each operation." });
   const saveOps = useAppMutation((ops: Operation[]) => savePlanOperations(rfq.id, ops), { success: (p) => `Plan v${p.version} saved` });
   const approve = useAppMutation(() => approvePlan(rfq.id, user.full_name), { success: "Process plan approved" });
-  const genQuality = useAppMutation(() => generateQualityPlan(rfq.id), { success: (rows) => `${rows.length} inspection rows generated from confirmed characteristics` });
+  const genQuality = useAppMutation(async () => generateQualityPlan(rfq.id, (await analysisApi.get(rfq.id)).characteristics), { success: (rows) => `${rows.length} inspection rows generated from confirmed characteristics` });
   const delQuality = useAppMutation(deleteQualityItem, { success: "Inspection row removed" });
 
   if (planning.isPending) return <Spinner />;

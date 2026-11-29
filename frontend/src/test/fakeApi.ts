@@ -86,9 +86,10 @@ export function installFakeApi(me: Me | null): FakeApi {
     return n ? ok(rfq(n)) : [404, { error: { code: "RFQ_NOT_FOUND", message: "RFQ not found" } }];
   });
   api.on("GET", /^\/rfqs\/[^/]+\/history$/, () => ok([{ from_status: null, to_status: "draft", changed_by_name: "Asha Menon", comment: "Created", created_at: "2026-11-20T10:00:00Z" }]));
-  api.on("GET", "/dashboard", () => ok({ open_rfqs: 2, by_status: { quoted: 1, in_review: 1, draft: 1 }, due_soon: [rfq(3)] }));
+  api.on("GET", "/dashboard", () => ok({ pending_review: 3, open_findings: 2, open_rfqs: 2, by_status: { quoted: 1, in_review: 1, draft: 1 }, due_soon: [rfq(3)] }));
   api.on("GET", "/audit", () => ok([]));
   api.on("GET", /^\/rfqs\/[^/]+\/documents$/, () => ok([]));
+  api.on("GET", /^\/rfqs\/[^/]+\/analysis$/, () => ok({ run: null, characteristics: [], findings: [] }));
   api.on("GET", "/users", () => ok([]));
 
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -115,4 +116,14 @@ export function installFakeApi(me: Me | null): FakeApi {
 
 function json(status: number, body: unknown) {
   return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+/** A characteristic as returned by GET /rfqs/{id}/analysis. */
+export function characteristic(over: Record<string, unknown>) {
+  return {
+    id: "c-1", rfq_id: DEMO_RFQ(1), characteristic_type: "diameter", label: "Bore", nominal_value: "40", unit: "mm",
+    upper_tol: null, lower_tol: null, fit_code: "H7", text_value: null, is_critical: true, provenance: "extracted",
+    method: "pdf_text", source_document_id: "60000000-0000-4000-8000-000000000001", page: 1, bbox: [0.1, 0.2, 0.4, 0.23],
+    raw_text: "Bore Ø40 H7", confidence: 0.95, review_status: "pending", reviewed_by: null as string | null, supersedes_id: null, ...over,
+  };
 }

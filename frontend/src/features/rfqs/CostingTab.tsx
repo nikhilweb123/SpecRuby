@@ -8,12 +8,12 @@ import { Button } from "../../components/ui/Button";
 import { Card, CardBody, CardHeader } from "../../components/ui/Card";
 import { Field, Input, Select } from "../../components/ui/Form";
 import { Alert, EmptyState, ErrorState, Spinner } from "../../components/ui/States";
-import { approveEstimate, getAnalysis, getPlanning, listEstimates, saveEstimate } from "../../demo/service";
+import { approveEstimate, getPlanning, listEstimates, saveEstimate } from "../../demo/service";
 import type { CostInputSources, CostInputs, Estimate, PieceCostResult, Rfq } from "../../demo/types";
 import { ApiError } from "../../lib/api";
 import { calculatePieceCost } from "../../lib/calculations";
 import { formatDateTime, formatMoney, humanize } from "../../lib/format";
-import { rfqApi } from "../../lib/backend";
+import { analysisApi, rfqApi } from "../../lib/backend";
 import { useAppMutation } from "../../lib/mutation";
 import { useMasters, useOrganization } from "../../lib/queries";
 
@@ -64,7 +64,7 @@ export function CostingTab({ rfq }: { rfq: Rfq }) {
   const user = useUser();
   const lookups = useMasters();
   const organization = useOrganization();
-  const analysis = useQuery({ queryKey: ["analysis", rfq.id], queryFn: () => getAnalysis(rfq.id) });
+  const analysis = useQuery({ queryKey: ["analysis", rfq.id], queryFn: () => analysisApi.get(rfq.id) });
   const planning = useQuery({ queryKey: ["planning", rfq.id], queryFn: () => getPlanning(rfq.id) });
   const estimates = useQuery({ queryKey: ["estimates", rfq.id], queryFn: () => listEstimates(rfq.id) });
 

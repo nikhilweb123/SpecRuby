@@ -1,6 +1,6 @@
 # SpecRuby – Database Schema
 
-Status: Approved. PostgreSQL 16, SQLAlchemy 2.0, Alembic. **Implemented so far (0001–0003):** documents, organizations, users, memberships, invitations, refresh_tokens, password_reset_tokens, plans, subscriptions, credit_ledger, customers, rfqs, rfq_status_history, audit_log.
+Status: Approved. PostgreSQL 16, SQLAlchemy 2.0, Alembic. **Implemented so far (0001–0004):** analysis_jobs, extracted_text_spans, part_characteristics, analysis_findings, documents, organizations, users, memberships, invitations, refresh_tokens, password_reset_tokens, plans, subscriptions, credit_ledger, customers, rfqs, rfq_status_history, audit_log.
 
 ## Conventions
 

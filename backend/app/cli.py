@@ -18,8 +18,9 @@ from app.core.config import get_settings
 from app.core.security import hash_password
 from app.core.storage import get_storage
 from app.db.session import get_sessionmaker
+from app.modules.analysis.models import AnalysisFinding, AnalysisJob, ExtractedTextSpan, PartCharacteristic
 from app.modules.audit.models import AuditLog
-from app.modules.documents.demo_files import synthetic_dxf, synthetic_pdf, synthetic_step
+from app.modules.documents.demo_files import synthetic_dxf, synthetic_pdf, synthetic_scanned_pdf, synthetic_step
 from app.modules.documents.models import Document
 from app.modules.identity.models import Membership, Organization, User
 from app.modules.rfqs.models import Customer, Rfq, RfqStatusHistory
@@ -197,6 +198,8 @@ def _demo_file(kind: str, filename: str, lines: list[str]) -> bytes:
         return synthetic_step(filename)
     if kind == "dxf":
         return synthetic_dxf(filename)
+    if "_scan" in filename:  # image-only PDF: exercises the OCR path like a real scanner copy
+        return synthetic_scanned_pdf(filename, lines)
     return synthetic_pdf(filename, lines)
 
 
@@ -204,6 +207,8 @@ def _wipe(db: Session) -> None:
     storage = get_storage()
     for key in db.scalars(select(Document.object_key).where(Document.organization_id == DEMO_ORG_ID)):
         storage.delete(key)
+    for model in (AnalysisFinding, PartCharacteristic, ExtractedTextSpan, AnalysisJob):
+        db.execute(delete(model).where(model.organization_id == DEMO_ORG_ID))
     db.execute(delete(Document).where(Document.organization_id == DEMO_ORG_ID))
     for model in (AuditLog, RfqStatusHistory, Rfq, Customer, CreditEntry, Subscription, Membership):
         db.execute(delete(model).where(model.organization_id == DEMO_ORG_ID))
@@ -338,7 +343,41 @@ def seed_demo(db: Session, reset: bool) -> str:
             )
         )
     _seed_documents(db, org.id, owner_id, now)
-    return "Demo organisation created. Sign in as owner@demo.example.com / demo123."
+    analysed = _analyse_demo_drawings(db, org.id, owner_id)
+    return (
+        f"Demo organisation created ({analysed} drawings analysed by the real pipeline). "
+        "Sign in as owner@demo.example.com / demo123."
+    )
+
+
+def _analyse_demo_drawings(db: Session, org_id: uuid.UUID, owner_id: uuid.UUID) -> int:
+    """Run the real analysis pipeline on the demo drawings (no credits charged; results stay pending review)."""
+    from app.modules.analysis.service import ANALYSABLE_KINDS, run_job
+
+    db.flush()
+    by_rfq: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for doc in db.scalars(
+        select(Document).where(Document.organization_id == org_id, Document.kind.in_(ANALYSABLE_KINDS))
+    ):
+        by_rfq.setdefault(doc.rfq_id, []).append(doc.id)
+    jobs = []
+    for rfq_id, doc_ids in by_rfq.items():
+        job = AnalysisJob(
+            organization_id=org_id,
+            rfq_id=rfq_id,
+            document_ids=doc_ids,
+            status="queued",
+            credits_charged=0,
+            requested_by=owner_id,
+            methods=[],
+            warnings=[],
+        )
+        db.add(job)
+        jobs.append(job)
+    db.commit()
+    for job in jobs:
+        run_job(db, job.id)
+    return sum(len(d) for d in by_rfq.values())
 
 
 def _seed_documents(db: Session, org_id: uuid.UUID, owner_id: uuid.UUID, now: datetime) -> None:

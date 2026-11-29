@@ -1,5 +1,5 @@
 /**
- * Browser demo service for the modules that don't have a backend yet: drawing analysis, process &
+ * Browser demo service for the modules that don't have a backend yet: process &
  * quality planning, feasibility, estimates, quotations, machines and materials. Accounts, organisations,
  * customers and RFQs are live (lib/backend.ts); RFQs are mirrored here with `syncRfq` so these modules can label
  * and plan against them. Nothing here changes an RFQ's status: the UI calls the API for that.
@@ -43,62 +43,6 @@ export function syncRfq(rfq: Rfq): void {
 export function resetDemo() {
   resetDemoDb();
   return respond(true);
-}
-
-// ── Drawing analysis ────────────────────────────────────────────────────────
-export function getAnalysis(rfqId: string) {
-  const db = getDb();
-  return respond({
-    run: db.analysisRuns.find((r) => r.rfq_id === rfqId) ?? null,
-    characteristics: db.characteristics.filter((c) => c.rfq_id === rfqId),
-    findings: db.findings.filter((f) => f.rfq_id === rfqId),
-  });
-}
-
-export function confirmCharacteristic(id: string, reviewer: string) {
-  const c = find(getDb().characteristics, id, "Characteristic");
-  c.review_status = "confirmed";
-  c.reviewed_by = reviewer;
-  if (c.provenance === "extracted" || c.provenance === "inferred") c.provenance = "user_confirmed";
-  audit("confirm", "characteristic", rfqOf(c.rfq_id).rfq_number, `Confirmed ${c.label}`);
-  return respond(c);
-}
-
-export function rejectCharacteristic(id: string, reviewer: string) {
-  const c = find(getDb().characteristics, id, "Characteristic");
-  c.review_status = "rejected";
-  c.reviewed_by = reviewer;
-  audit("reject", "characteristic", rfqOf(c.rfq_id).rfq_number, `Rejected ${c.label}`);
-  return respond(c);
-}
-
-type CharValues = Pick<Characteristic, "label" | "characteristic_type" | "nominal_value" | "unit" | "upper_tol" | "lower_tol" | "fit_code" | "text_value" | "is_critical">;
-
-/** Corrections never overwrite: the original is kept as "corrected" and a new confirmed row supersedes it. */
-export function correctCharacteristic(id: string, values: CharValues, reviewer: string) {
-  const db = getDb();
-  const original = find(db.characteristics, id, "Characteristic");
-  original.review_status = "corrected";
-  original.reviewed_by = reviewer;
-  const corrected: Characteristic = { ...original, ...values, id: newId("ch"), provenance: "user_confirmed", method: "manual", confidence: 1, review_status: "confirmed", reviewed_by: reviewer, supersedes_id: original.id };
-  db.characteristics.push(corrected);
-  audit("correct", "characteristic", rfqOf(original.rfq_id).rfq_number, `Corrected ${original.label}`);
-  return respond(corrected);
-}
-
-export function addCharacteristic(rfqId: string, values: CharValues, author: string) {
-  const c: Characteristic = { ...values, id: newId("ch"), rfq_id: rfqId, provenance: "user_entered", method: "manual", source_document_id: null, page: null, raw_text: null, confidence: 1, review_status: "confirmed", reviewed_by: author, supersedes_id: null };
-  getDb().characteristics.push(c);
-  audit("create", "characteristic", rfqOf(rfqId).rfq_number, `Added ${c.label} manually`);
-  return respond(c);
-}
-
-export function resolveFinding(id: string, status: "resolved" | "waived", note: string) {
-  const f = find(getDb().findings, id, "Finding");
-  f.status = status;
-  f.resolution_note = note;
-  audit(status, "finding", rfqOf(f.rfq_id).rfq_number, `${status === "resolved" ? "Resolved" : "Waived"}: ${f.message}`);
-  return respond(f);
 }
 
 // ── Machines & materials ────────────────────────────────────────────────────
@@ -190,9 +134,10 @@ export function approvePlan(rfqId: string, approver: string) {
   return respond(plan);
 }
 
-export function generateQualityPlan(rfqId: string) {
+/** `characteristics` come from the live analysis API (only engineer-confirmed or entered values are used). */
+export function generateQualityPlan(rfqId: string, characteristics: Characteristic[]) {
   const db = getDb();
-  const rows = generateQualityItems(rfqId, db.characteristics.filter((c) => c.rfq_id === rfqId), newId);
+  const rows = generateQualityItems(rfqId, characteristics, newId);
   if (rows.length === 0) return fail("No confirmed critical or toleranced characteristics to inspect yet", "PRECONDITION");
   db.qualityItems = [...db.qualityItems.filter((q) => q.rfq_id !== rfqId), ...rows];
   audit("create", "quality_plan", rfqOf(rfqId).rfq_number, `Generated ${rows.length} inspection rows`);
@@ -218,12 +163,13 @@ export const getFeasibility = (rfqId: string) => {
   return respond(reports[0] ?? null);
 };
 
-export function runFeasibility(rfqId: string) {
+/** `characteristics` come from the live analysis API. */
+export function runFeasibility(rfqId: string, characteristics: Characteristic[]) {
   const db = getDb();
   const plan = db.processPlans.find((p) => p.rfq_id === rfqId);
   if (!plan) return fail("Create a process plan first: feasibility checks each planned operation", "PRECONDITION");
   const previous = db.feasibility.filter((f) => f.rfq_id === rfqId).length;
-  const report = evaluateFeasibility(rfqId, plan.operations, db.machines, db.characteristics.filter((c) => c.rfq_id === rfqId), previous + 1);
+  const report = evaluateFeasibility(rfqId, plan.operations, db.machines, characteristics, previous + 1);
   db.feasibility.push(report);
   audit("run", "feasibility", rfqOf(rfqId).rfq_number, `Feasibility v${report.version}: ${report.verdict}`);
   return respond(report);
@@ -313,14 +259,12 @@ export function getDemoStats() {
   const decided = db.quotations.filter((q) => q.status === "accepted" || q.status === "rejected");
   const won = decided.filter((q) => q.status === "accepted").length;
   return respond({
-    pendingReview: db.characteristics.filter((c) => c.review_status === "pending").length,
     pendingApprovals:
       db.estimates.filter((e) => e.status === "draft").length +
       db.processPlans.filter((p) => p.status === "draft").length +
       db.feasibility.filter((f) => f.status === "draft").length,
     winRate: decided.length ? Math.round((won / decided.length) * 100) : null,
     decidedQuotes: decided.length,
-    openFindings: db.findings.filter((f) => f.status === "open").length,
   });
 }
 

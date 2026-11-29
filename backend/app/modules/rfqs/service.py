@@ -270,4 +270,32 @@ def dashboard(db: Session, ctx: AuthContext) -> dict:
     open_q = _scoped(ctx).where(Rfq.status.not_in(("won", "lost", "cancelled")))
     open_count = db.scalar(select(func.count()).select_from(open_q.subquery())) or 0
     due_soon = list(db.scalars(open_q.order_by(Rfq.due_date).limit(5)))
-    return {"open_rfqs": int(open_count), "by_status": by_status, "due_soon": due_soon}
+    from app.modules.analysis.models import AnalysisFinding, PartCharacteristic  # local: avoid import cycle
+
+    pending_review = (
+        db.scalar(
+            select(func.count())
+            .select_from(PartCharacteristic)
+            .where(PartCharacteristic.organization_id == ctx.org_id, PartCharacteristic.review_status == "pending")
+        )
+        or 0
+    )
+    open_findings = (
+        db.scalar(
+            select(func.count())
+            .select_from(AnalysisFinding)
+            .where(
+                AnalysisFinding.organization_id == ctx.org_id,
+                AnalysisFinding.status == "open",
+                AnalysisFinding.finding_type != "info",
+            )
+        )
+        or 0
+    )
+    return {
+        "open_rfqs": int(open_count),
+        "by_status": by_status,
+        "due_soon": due_soon,
+        "pending_review": int(pending_review),
+        "open_findings": int(open_findings),
+    }

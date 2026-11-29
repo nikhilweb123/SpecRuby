@@ -110,19 +110,20 @@ def extract_dxf(data: bytes) -> tuple[list[TextSpan], int, list[str], list[str]]
 
     doc, auditor = recover.read(io.BytesIO(data))
     warnings = ["The DXF needed repairs while reading"] if auditor.has_errors else []
-    items: list[tuple[str, float, float]] = []
+    items: list[tuple[str, float, float, str]] = []
     for entity in doc.modelspace().query("TEXT MTEXT DIMENSION"):
         try:
             if entity.dxftype() == "TEXT":
-                items.append((entity.dxf.text, entity.dxf.insert.x, entity.dxf.insert.y))
+                items.append((entity.dxf.text, entity.dxf.insert.x, entity.dxf.insert.y, "text"))
             elif entity.dxftype() == "MTEXT":
-                items.append((entity.plain_text(), entity.dxf.insert.x, entity.dxf.insert.y))
+                items.append((entity.plain_text(), entity.dxf.insert.x, entity.dxf.insert.y, "text"))
             else:  # DIMENSION: the written override if present, else the measured value as displayed
                 text = entity.dxf.get("text", "")
                 measured = entity.get_measurement()
                 value = text.replace("<>", f"{measured:g}") if text and text not in ("<>", " ") else f"{measured:g}"
                 point = entity.dxf.get("text_midpoint") or entity.dxf.defpoint
-                items.append((value, point.x, point.y))
+                kind = "dimension" if not text or text in ("<>", " ") else "text"
+                items.append((value, point.x, point.y, kind))
         except (ezdxf.DXFError, AttributeError, TypeError):
             continue
     if not items:
@@ -130,7 +131,7 @@ def extract_dxf(data: bytes) -> tuple[list[TextSpan], int, list[str], list[str]]
     xs, ys = [i[1] for i in items], [i[2] for i in items]
     w, h = (max(xs) - min(xs)) or 1.0, (max(ys) - min(ys)) or 1.0
     spans = []
-    for text, x, y in items:
+    for text, x, y, kind in items:
         nx, ny = (x - min(xs)) / w, 1 - (y - min(ys)) / h  # DXF y grows upwards
         for line in str(text).splitlines():
             if line.strip():
@@ -141,6 +142,7 @@ def extract_dxf(data: bytes) -> tuple[list[TextSpan], int, list[str], list[str]]
                         _norm_bbox(nx * 0.9, ny * 0.9, nx * 0.9 + 0.1, ny * 0.9 + 0.03, 1, 1),
                         1.0,
                         "dxf",
+                        kind,
                     )
                 )
     return spans, 1, ["DXF entities"], warnings

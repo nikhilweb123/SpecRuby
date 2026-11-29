@@ -3,8 +3,9 @@
 Manufacturing RFQ automation and cost estimation for SME manufacturers: engineering drawings in,
 cost estimates, feasibility reports, process plans and quotations out.
 
-**Status:** Phases 1, 2, 4 and 5 are complete. Accounts, organisations, roles, invitations, subscriptions,
-credits, customers, RFQs, documents (encrypted at rest) and the audit log are **live** (PostgreSQL, tenant-isolated).
+**Status:** Phases 1, 2, 4, 5 and 6 are complete. Accounts, organisations, roles, invitations, subscriptions,
+credits, customers, RFQs, documents (encrypted at rest), drawing analysis with engineer review, and the audit log
+are **live** (PostgreSQL, tenant-isolated).
 The remaining modules still run as browser **demo modules**. See [docs/DEVELOPMENT_PHASES.md](docs/DEVELOPMENT_PHASES.md).
 
 ## What is live and what is demo
@@ -15,7 +16,8 @@ The remaining modules still run as browser **demo modules**. See [docs/DEVELOPME
 | Customers, RFQs, RFQ status workflow and history, dashboard RFQ figures, audit log | **Live API**, every query scoped to the caller's organisation |
 | RFQ documents: upload, revisions, download, removal | **Live API**. Content-checked (magic bytes must match the extension and type), 50 MB limit, AES-256-GCM encrypted at rest, download audited, removal soft-deleted and audited |
 | Piece cost, assembly cost, quotation totals | **Live API** (`/api/v1/calculations/*`, Decimal engines) |
-| Drawing analysis, process & quality plans, feasibility, estimates, quotations, machines, materials | Browser demo modules (`localStorage`), attached to live RFQ ids; Phases 6–13 make them live |
+| Drawing analysis and engineer review | **Live API + Celery worker**. PDF text layer, OCR for scans and images (RapidOCR, offline), DXF text and dimension entities. Deterministic parser; every value keeps its source page, region, raw text and confidence; gap and conflict findings; confirm, correct (original kept), reject, manual entry; page preview with highlight; 10 credits per drawing, refunded on failure |
+| Process & quality plans, feasibility, estimates, quotations, machines, materials | Browser demo modules (`localStorage`), attached to live RFQ ids; they read live, engineer-confirmed drawing values. Phases 7–13 make them live |
 
 ### Demo company
 
@@ -25,7 +27,12 @@ cd backend
 ```
 
 Sign in with `owner@ / admin@ / engineer@ / estimator@ / viewer@ / platform@demo.example.com`; the password for all of
-them is `demo123`. The demo RFQs come with synthetic drawing files, each clearly marked as synthetic. All demo data is fictional. Set `VITE_SHOW_DEMO_ACCOUNTS=false` to hide the account list.
+them is `demo123`. The demo RFQs come with synthetic drawing files, each clearly marked as synthetic. HM-118 is an
+image-only "scan", so it exercises OCR. `seed-demo` runs the real analysis pipeline on them, and the results wait for
+engineer review.
+
+Analysis runs in the Celery worker. When developing natively on Windows, start one with
+`.venv\Scripts\python -m celery -A worker.celery_app worker -P solo -Q default,analysis,documents`. All demo data is fictional. Set `VITE_SHOW_DEMO_ACCOUNTS=false` to hide the account list.
 
 Email delivery isn't configured yet. Password-reset links are written to the API log, and invitation links are
 shown to the admin who creates them (never in production).

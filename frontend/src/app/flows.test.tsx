@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { DEMO_CUSTOMER, DEMO_RFQ } from "../demo/ids";
 import { getDb } from "../demo/store";
-import { CUSTOMERS, installFakeApi, meFor, rfq } from "../test/fakeApi";
+import { CUSTOMERS, characteristic, installFakeApi, meFor, rfq } from "../test/fakeApi";
 import { renderApp, resetDemo } from "../test/utils";
 
 beforeEach(resetDemo);
@@ -163,14 +163,36 @@ describe("RFQs", () => {
   });
 });
 
-describe("drawing review (demo module on a live RFQ)", () => {
-  it("engineer confirms an extracted value", async () => {
+describe("drawing review (live API)", () => {
+  it("engineer confirms an extracted value through the API", async () => {
     const user = userEvent.setup();
-    installFakeApi(meFor("engineer", "Priya Nair"));
+    const api = installFakeApi(meFor("engineer", "Priya Nair"));
+    let state = characteristic({ id: "c-bore", rfq_id: DEMO_RFQ(3) });
+    api.on("GET", /\/analysis$/, () => [200, { run: { id: "j1", status: "succeeded", progress_pct: 100, document_ids: [], methods: ["OCR (scanned page)"], warnings: [], error_code: null, error_message: null, credits_charged: 10, created_at: "2026-11-29T10:00:00Z", finished_at: "2026-11-29T10:00:05Z" }, characteristics: [state], findings: [] }]);
+    api.on("POST", "/characteristics/c-bore/confirm", () => {
+      state = { ...state, review_status: "confirmed", provenance: "user_confirmed", reviewed_by: "Priya Nair" };
+      return [200, state];
+    });
     renderApp(`/rfqs/${DEMO_RFQ(3)}?tab=analysis`);
-    await user.click(await screen.findByRole("button", { name: "Confirm Spool bore" }));
-    await waitFor(() => expect(getDb().characteristics.find((c) => c.label === "Spool bore")?.review_status).toBe("confirmed"));
-    expect(await screen.findByText("5 awaiting review")).toBeInTheDocument();
+    expect(await screen.findByText("1 awaiting review")).toBeInTheDocument();
+    expect(screen.getByText("Methods: OCR (scanned page) · 10 credits")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirm Bore" }));
+    await waitFor(() => expect(screen.queryByText("1 awaiting review")).not.toBeInTheDocument());
+    expect(api.calls.some((c) => c.method === "POST" && c.path === "/characteristics/c-bore/confirm")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Confirm Bore" })).not.toBeInTheDocument();
+  });
+
+  it("estimators can run analysis but not review", async () => {
+    const user = userEvent.setup();
+    const api = installFakeApi(meFor("estimator"));
+    api.on("GET", /\/documents$/, () => [200, [{ id: "d1", rfq_id: DEMO_RFQ(6), kind: "drawing_pdf", filename: "IH-020.pdf", detected_type: "pdf", content_type: "application/pdf", size_bytes: 10, sha256: "x", revision: 1, uploaded_by_name: null, uploaded_at: "2026-11-29T10:00:00Z" }]]);
+    api.on("GET", /\/analysis$/, () => [200, { run: null, characteristics: [characteristic({ rfq_id: DEMO_RFQ(6) })], findings: [] }]);
+    api.on("POST", /\/analysis$/, () => [202, { id: "j2", status: "queued", progress_pct: 0, document_ids: ["d1"], methods: [], warnings: [], error_code: null, error_message: null, credits_charged: 10, created_at: "2026-11-29T10:00:00Z", finished_at: null }]);
+    renderApp(`/rfqs/${DEMO_RFQ(6)}?tab=analysis`);
+    await user.click(await screen.findByRole("button", { name: "Run analysis" }));
+    await waitFor(() => expect(api.calls.some((c) => c.method === "POST" && c.path === `/rfqs/${DEMO_RFQ(6)}/analysis`)).toBe(true));
+    expect(screen.queryByRole("button", { name: "Confirm Bore" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show Bore on the drawing" })).toBeInTheDocument();
   });
 });
 
@@ -182,9 +204,15 @@ describe("costing", () => {
       lines: [{ category: "material", description: "Raw material (rate × gross weight)", amount: "222.30" }],
       cost_per_piece: "483.00", price_per_piece: "555.45", batch_quantity: 500, batch_price: "277725.00", engine_version: "piece-cost/0.1",
     }]);
+    api.on("GET", /\/analysis$/, () => [200, { run: null, findings: [], characteristics: [
+      characteristic({ id: "m", characteristic_type: "material", label: "Material", nominal_value: null, unit: null, fit_code: null, text_value: "EN8 (080M40)", provenance: "user_confirmed", review_status: "confirmed" }),
+      characteristic({ id: "w", characteristic_type: "mass", label: "Gross weight", nominal_value: "2.85", unit: "kg", fit_code: null, provenance: "user_entered", review_status: "confirmed", source_document_id: null }),
+      characteristic({ id: "p", characteristic_type: "mass", label: "Unreviewed weight", nominal_value: "9.99", unit: "kg", fit_code: null }),
+    ] }]);
     renderApp(`/rfqs/${DEMO_RFQ(1)}?tab=costing`);
     await user.click(await screen.findByRole("button", { name: "Pre-fill from RFQ data" }));
     expect(screen.getByLabelText(/Material rate/)).toHaveValue("78.00");
+    expect(screen.getByLabelText(/Gross weight/)).toHaveValue("2.85"); // the pending 9.99 reading is ignored
     expect(screen.getByLabelText(/Overhead/)).toHaveValue("12"); // from live organisation settings
     await user.click(screen.getByRole("button", { name: "Calculate" }));
     expect(await screen.findByText(/Required: cost per piece of plating \(op 60\)/)).toBeInTheDocument();

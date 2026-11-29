@@ -1,35 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, Download, Pencil, Plus, X } from "lucide-react";
+import { Check, Download, Eye, Pencil, PlayCircle, Plus, X } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
-import { useAuth, useUser } from "../../app/auth";
-import {
-  Badge,
-  ConfidenceMeter,
-  EnumBadge,
-  PROVENANCE_TONES,
-  REVIEW_TONES,
-  SEVERITY_TONES,
-} from "../../components/ui/Badge";
+import { useAuth } from "../../app/auth";
+import { Badge, ConfidenceMeter, EnumBadge, PROVENANCE_TONES, REVIEW_TONES, SEVERITY_TONES } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card, CardBody, CardHeader } from "../../components/ui/Card";
 import { Checkbox, Field, Input, Select, Textarea } from "../../components/ui/Form";
 import { Modal } from "../../components/ui/Modal";
-import { Alert, EmptyState, Spinner } from "../../components/ui/States";
-import {
-  addCharacteristic,
-  confirmCharacteristic,
-  correctCharacteristic,
-  getAnalysis,
-  rejectCharacteristic,
-  resolveFinding,
-} from "../../demo/service";
+import { Alert, EmptyState, ErrorState, Spinner } from "../../components/ui/States";
 import type { Characteristic, Finding, Rfq } from "../../demo/types";
+import { type AnalysisCharacteristic, type CharacteristicInput, analysisApi, documentApi } from "../../lib/backend";
 import { formatDateTime, humanize } from "../../lib/format";
-import { documentApi } from "../../lib/backend";
 import { useAppMutation } from "../../lib/mutation";
 
 const TYPES = ["linear_dim", "diameter", "radius", "angle", "thread", "surface_finish", "gdt", "material", "heat_treatment", "hardness", "coating", "envelope", "mass", "note", "general_tolerance"];
+const LOW_CONFIDENCE = 0.7;
 
 export const METHOD_LABELS: Record<string, string> = {
   pdf_text: "PDF text layer",
@@ -49,7 +35,7 @@ export function formatCharacteristic(c: Characteristic): string {
     text += Number(c.upper_tol) === -Number(c.lower_tol) ? ` ±${c.upper_tol}` : ` (+${c.upper_tol} / ${c.lower_tol})`;
   }
   if (c.unit) text += ` ${c.unit}`;
-  if (c.text_value) text += ` · ${c.text_value}`;
+  if (c.text_value && c.characteristic_type !== "material") text += ` · ${c.text_value}`;
   return text;
 }
 
@@ -70,7 +56,6 @@ function toForm(c?: Characteristic): CharForm {
 }
 
 function CharacteristicModal({ open, onClose, rfqId, editing }: { open: boolean; onClose: () => void; rfqId: string; editing: Characteristic | null }) {
-  const user = useUser();
   const [form, setForm] = useState<CharForm>(toForm());
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -83,10 +68,13 @@ function CharacteristicModal({ open, onClose, rfqId, editing }: { open: boolean;
   const mutation = useAppMutation(
     (f: CharForm) => {
       const blank = (v: string) => (v.trim() === "" ? null : v.trim());
-      const values = { label: f.label.trim(), characteristic_type: f.characteristic_type, nominal_value: blank(f.nominal_value), unit: blank(f.unit), upper_tol: blank(f.upper_tol), lower_tol: blank(f.lower_tol), fit_code: blank(f.fit_code), text_value: blank(f.text_value), is_critical: f.is_critical };
-      return editing ? correctCharacteristic(editing.id, values, user.full_name) : addCharacteristic(rfqId, values, user.full_name);
+      const values: CharacteristicInput = {
+        label: f.label.trim(), characteristic_type: f.characteristic_type, nominal_value: blank(f.nominal_value), unit: blank(f.unit),
+        upper_tol: blank(f.upper_tol), lower_tol: blank(f.lower_tol), fit_code: blank(f.fit_code), text_value: blank(f.text_value), is_critical: f.is_critical,
+      };
+      return editing ? analysisApi.correct(editing.id, values) : analysisApi.add(rfqId, values);
     },
-    { success: editing ? "Correction saved; the original value is kept for traceability" : "Characteristic added", onSuccess: onClose },
+    { success: editing ? "Correction saved; the original reading is kept for traceability" : "Characteristic added", onSuccess: onClose },
   );
 
   function submit(e: FormEvent) {
@@ -97,7 +85,7 @@ function CharacteristicModal({ open, onClose, rfqId, editing }: { open: boolean;
     if (!form.nominal_value.trim() && !form.text_value.trim()) next.nominal_value = "Enter a value or a text specification";
     if (!isNum(form.upper_tol)) next.upper_tol = "Must be a number";
     if (!isNum(form.lower_tol)) next.lower_tol = "Must be a number";
-    if ((form.upper_tol === "") !== (form.lower_tol === "")) next.lower_tol = "Enter both tolerance limits or neither";
+    if ((form.upper_tol.trim() === "") !== (form.lower_tol.trim() === "")) next.lower_tol = "Enter both tolerance limits or neither";
     setErrors(next);
     if (!Object.keys(next).length) mutation.mutate(form);
   }
@@ -109,7 +97,7 @@ function CharacteristicModal({ open, onClose, rfqId, editing }: { open: boolean;
       onClose={onClose}
       size="lg"
       title={editing ? `Correct “${editing.label}”` : "Add characteristic manually"}
-      description={editing ? `Read from drawing: ${editing.raw_text ?? "—"}` : "Use this when a value is missing from the analysis. It is recorded as user-entered."}
+      description={editing ? `Read from the drawing as: ${editing.raw_text ?? "—"}` : "Use this when a value is missing from the analysis. It is recorded as user-entered."}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -118,33 +106,15 @@ function CharacteristicModal({ open, onClose, rfqId, editing }: { open: boolean;
       }
     >
       <form id="char-form" onSubmit={submit} className="grid gap-4 sm:grid-cols-6" noValidate>
-        <Field label="Label" required error={errors.label} className="sm:col-span-4">
-          <Input value={form.label} onChange={set("label")} />
-        </Field>
-        <Field label="Type" className="sm:col-span-2">
-          <Select value={form.characteristic_type} onChange={set("characteristic_type")} options={TYPES.map((t) => ({ value: t, label: humanize(t) }))} />
-        </Field>
-        <Field label="Nominal" error={errors.nominal_value} className="sm:col-span-2">
-          <Input value={form.nominal_value} onChange={set("nominal_value")} inputMode="decimal" />
-        </Field>
-        <Field label="Unit" className="sm:col-span-1">
-          <Input value={form.unit} onChange={set("unit")} />
-        </Field>
-        <Field label="Fit" hint="e.g. H7" className="sm:col-span-1">
-          <Input value={form.fit_code} onChange={set("fit_code")} />
-        </Field>
-        <Field label="Upper tol." error={errors.upper_tol} className="sm:col-span-1">
-          <Input value={form.upper_tol} onChange={set("upper_tol")} inputMode="decimal" />
-        </Field>
-        <Field label="Lower tol." error={errors.lower_tol} className="sm:col-span-1">
-          <Input value={form.lower_tol} onChange={set("lower_tol")} inputMode="decimal" />
-        </Field>
-        <Field label="Text specification" hint="For materials, notes, threads, coatings" className="sm:col-span-6">
-          <Textarea value={form.text_value} onChange={set("text_value")} className="min-h-14" />
-        </Field>
-        <div className="sm:col-span-6">
-          <Checkbox label="Critical characteristic (drives inspection and approval)" checked={form.is_critical} onChange={(e) => setForm({ ...form, is_critical: e.target.checked })} />
-        </div>
+        <Field label="Label" required error={errors.label} className="sm:col-span-4"><Input value={form.label} onChange={set("label")} /></Field>
+        <Field label="Type" className="sm:col-span-2"><Select value={form.characteristic_type} onChange={set("characteristic_type")} options={TYPES.map((t) => ({ value: t, label: humanize(t) }))} /></Field>
+        <Field label="Nominal" error={errors.nominal_value} className="sm:col-span-2"><Input value={form.nominal_value} onChange={set("nominal_value")} inputMode="decimal" /></Field>
+        <Field label="Unit" className="sm:col-span-1"><Input value={form.unit} onChange={set("unit")} /></Field>
+        <Field label="Fit" hint="e.g. H7" className="sm:col-span-1"><Input value={form.fit_code} onChange={set("fit_code")} /></Field>
+        <Field label="Upper tol." error={errors.upper_tol} className="sm:col-span-1"><Input value={form.upper_tol} onChange={set("upper_tol")} inputMode="decimal" /></Field>
+        <Field label="Lower tol." error={errors.lower_tol} className="sm:col-span-1"><Input value={form.lower_tol} onChange={set("lower_tol")} inputMode="decimal" /></Field>
+        <Field label="Text specification" hint="For materials, notes, threads, coatings" className="sm:col-span-6"><Textarea value={form.text_value} onChange={set("text_value")} className="min-h-14" /></Field>
+        <div className="sm:col-span-6"><Checkbox label="Critical characteristic (drives inspection and approval)" checked={form.is_critical} onChange={(e) => setForm({ ...form, is_critical: e.target.checked })} /></div>
       </form>
     </Modal>
   );
@@ -157,10 +127,10 @@ function FindingModal({ finding, onClose }: { finding: Finding | null; onClose: 
     setNote("");
     setError(null);
   }, [finding]);
-  const mutation = useAppMutation(
-    ({ status }: { status: "resolved" | "waived" }) => resolveFinding(finding!.id, status, note.trim()),
-    { success: (f) => `Finding ${f.status}`, onSuccess: onClose },
-  );
+  const mutation = useAppMutation(({ status }: { status: "resolved" | "waived" }) => analysisApi.resolveFinding(finding!.id, status, note.trim()), {
+    success: (f) => `Finding ${f.status}`,
+    onSuccess: onClose,
+  });
   const act = (status: "resolved" | "waived") => {
     if (note.trim().length < 3) return setError("Record how this was resolved (e.g. the customer's answer)");
     mutation.mutate({ status });
@@ -178,12 +148,46 @@ function FindingModal({ finding, onClose }: { finding: Finding | null; onClose: 
         </>
       }
     >
-      <p className="mb-3 text-sm text-slate-600">
-        <span className="font-medium text-slate-900">Suggested question:</span> {finding?.suggested_clarification}
-      </p>
+      <p className="mb-3 text-sm text-slate-600"><span className="font-medium text-slate-900">Suggested question:</span> {finding?.suggested_clarification}</p>
       <Field label="Resolution note" required error={error ?? undefined}>
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Customer confirmed EN AW-6082-T6 by email on 12 Nov." />
       </Field>
+    </Modal>
+  );
+}
+
+/** The rendered drawing page with the region the value was read from highlighted. */
+function SourceViewer({ characteristic, filename, onClose }: { characteristic: AnalysisCharacteristic | null; filename: string; onClose: () => void }) {
+  const c = characteristic;
+  const image = useQuery({
+    queryKey: ["page-image", c?.source_document_id, c?.page],
+    queryFn: () => analysisApi.pageImage(c!.source_document_id!, c!.page ?? 1),
+    enabled: Boolean(c?.source_document_id),
+    staleTime: Infinity,
+    gcTime: 60_000,
+  });
+  useEffect(() => () => {
+    if (image.data) URL.revokeObjectURL(image.data);
+  }, [image.data]);
+  const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = c?.bbox ?? [];
+  return (
+    <Modal open={Boolean(c)} onClose={onClose} size="lg" title={c ? `${c.label}: ${formatCharacteristic(c)}` : ""} description={c ? `${filename} · page ${c.page} · read as “${c.raw_text}” · ${METHOD_LABELS[c.method] ?? c.method} · ${Math.round((c.confidence ?? 0) * 100)}% confidence` : undefined}>
+      {image.isPending ? (
+        <Spinner label="Rendering page…" />
+      ) : image.error ? (
+        <ErrorState error={image.error} />
+      ) : (
+        <div className="relative w-full overflow-hidden rounded border border-slate-200 bg-white">
+          <img src={image.data} alt={`Page ${c?.page} of ${filename}`} className="block w-full" />
+          {c?.bbox && (
+            <div
+              aria-label="Source region"
+              className="pointer-events-none absolute rounded-sm border-2 border-amber-500 bg-amber-300/25"
+              style={{ left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%`, boxShadow: "0 0 0 4px rgb(245 158 11 / 0.25)" }}
+            />
+          )}
+        </div>
+      )}
     </Modal>
   );
 }
@@ -202,14 +206,20 @@ function downloadClarificationSheet(rfq: Rfq, findings: Finding[]) {
 
 export function AnalysisTab({ rfq }: { rfq: Rfq }) {
   const { can } = useAuth();
-  const user = useUser();
-  const analysis = useQuery({ queryKey: ["analysis", rfq.id], queryFn: () => getAnalysis(rfq.id) });
+  const analysis = useQuery({
+    queryKey: ["analysis", rfq.id],
+    queryFn: () => analysisApi.get(rfq.id),
+    // Poll while a job is queued or running in the worker
+    refetchInterval: (q) => (q.state.data?.run && ["queued", "running"].includes(q.state.data.run.status) ? 2000 : false),
+  });
   const docs = useQuery({ queryKey: ["documents", rfq.id], queryFn: () => documentApi.list(rfq.id) });
   const [showHistory, setShowHistory] = useState(false);
   const [modal, setModal] = useState<{ open: boolean; editing: Characteristic | null }>({ open: false, editing: null });
   const [finding, setFinding] = useState<Finding | null>(null);
-  const confirm = useAppMutation((id: string) => confirmCharacteristic(id, user.full_name), { success: "Value confirmed" });
-  const reject = useAppMutation((id: string) => rejectCharacteristic(id, user.full_name), { success: "Value rejected" });
+  const [viewing, setViewing] = useState<AnalysisCharacteristic | null>(null);
+  const confirm = useAppMutation(analysisApi.confirm, { success: "Value confirmed" });
+  const reject = useAppMutation(analysisApi.reject, { success: "Reading rejected" });
+  const run = useAppMutation(() => analysisApi.start(rfq.id), { success: (j) => `Analysis started (${j.credits_charged} credits)` });
 
   const chars = useMemo(() => {
     const all = analysis.data?.characteristics ?? [];
@@ -217,79 +227,82 @@ export function AnalysisTab({ rfq }: { rfq: Rfq }) {
   }, [analysis.data, showHistory]);
 
   if (analysis.isPending) return <Spinner />;
-  const { run, findings } = analysis.data!;
+  if (analysis.error) return <ErrorState error={analysis.error} onRetry={() => void analysis.refetch()} />;
+  const { run: job, findings } = analysis.data;
   const docName = (id: string | null) => docs.data?.find((d) => d.id === id)?.filename ?? "Removed document";
   const pending = chars.filter((c) => c.review_status === "pending").length;
-  const openFindings = findings.filter((f) => f.status === "open");
+  const openFindings = findings.filter((f) => f.status === "open" && f.finding_type !== "info");
   const canReview = can("analysis:review");
+  const busy = job && ["queued", "running"].includes(job.status);
+  const drawings = (docs.data ?? []).filter((d) => ["drawing_pdf", "drawing_image", "dxf"].includes(d.kind));
 
   return (
     <div className="space-y-6">
       <Card>
         <CardBody className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          {run ? (
-            <div className="text-sm">
-              <p className="font-medium text-slate-900">
-                Analysis {run.status} · {formatDateTime(run.finished_at)}
-              </p>
-              <p className="text-slate-500">Methods: {run.methods.join(", ")} · {run.credits_used} credits</p>
-            </div>
-          ) : (
-            <div className="text-sm">
-              <p className="font-medium text-slate-900">No automatic analysis for this RFQ</p>
-              <p className="text-slate-500">
-                The drawing-analysis engine (OCR, PDF text, STEP geometry) is not connected in demo mode. Add the values
-                from the drawing manually; they are recorded as user-entered.
-              </p>
-            </div>
-          )}
-          <div className="flex shrink-0 gap-2">
+          <div className="text-sm">
+            {!job ? (
+              <>
+                <p className="font-medium text-slate-900">Not analysed yet</p>
+                <p className="text-slate-500">
+                  {drawings.length ? `${drawings.length} drawing(s) ready. Analysis reads the PDF text layer, OCRs scans and images, and parses DXF entities.` : "Upload a drawing (PDF, image or DXF) on the Documents tab first."}
+                </p>
+              </>
+            ) : busy ? (
+              <p className="font-medium text-slate-900">Analysis {job.status}… {job.progress_pct ? `${job.progress_pct}%` : ""}</p>
+            ) : job.status === "failed" ? (
+              <>
+                <p className="font-medium text-red-700">Analysis failed · {formatDateTime(job.finished_at)}</p>
+                <p className="text-slate-600">{job.error_message} Credits were refunded.</p>
+              </>
+            ) : (
+              <>
+                <p className="font-medium text-slate-900">Analysis finished · {formatDateTime(job.finished_at)}</p>
+                <p className="text-slate-500">Methods: {job.methods.join(", ") || "—"} · {job.credits_charged} credits</p>
+                {job.warnings.map((w) => <p key={w} className="text-amber-800">{w}</p>)}
+              </>
+            )}
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
             {pending > 0 && <Badge tone="warning">{pending} awaiting review</Badge>}
-            {canReview && (
-              <Button variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setModal({ open: true, editing: null })}>
-                Add value
+            {can("rfq:write") && drawings.length > 0 && (
+              <Button variant={job ? "secondary" : "primary"} icon={<PlayCircle className="h-4 w-4" />} onClick={() => run.mutate(undefined)} loading={run.isPending} disabled={Boolean(busy)}>
+                {job ? "Re-run analysis" : "Run analysis"}
               </Button>
             )}
+            {canReview && <Button variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setModal({ open: true, editing: null })}>Add value</Button>}
           </div>
         </CardBody>
       </Card>
 
       {pending > 0 && canReview && (
         <Alert tone="warning" title="Engineering review required">
-          Extracted and inferred values are not used for costing, feasibility or quality planning until an engineer
-          confirms or corrects them. Check each value against the drawing.
+          Extracted and inferred values are not used for costing, feasibility or quality planning until an engineer confirms or corrects them. Use the eye icon to check each value against the drawing.
         </Alert>
       )}
 
       <Card>
         <CardHeader
           title="Extracted characteristics"
-          description="Every value shows where it came from, how it was read, and how confident the reading is."
+          description="Every value shows where it came from, how it was read, and how confident the reading is. Values are never guessed."
           actions={<label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={showHistory} onChange={(e) => setShowHistory(e.target.checked)} className="rounded border-slate-300" /> Show corrected originals</label>}
         />
         {chars.length === 0 ? (
-          <EmptyState title="No characteristics yet" description="Add the key dimensions, tolerances, material and finishes from the drawing." />
+          <EmptyState title="No characteristics yet" description={job?.status === "succeeded" ? "Nothing readable was found. Add the key values from the drawing manually." : "Run the analysis, or add values manually."} />
         ) : (
           <div className="relative overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-600 uppercase">
                 <tr>
-                  <th className="px-4 py-2.5">Characteristic</th>
-                  <th className="px-4 py-2.5">Value</th>
-                  <th className="px-4 py-2.5">Provenance</th>
-                  <th className="px-4 py-2.5">Source</th>
-                  <th className="px-4 py-2.5">Confidence</th>
-                  <th className="px-4 py-2.5">Review</th>
-                  {canReview && <th className="px-4 py-2.5"><span className="sr-only">Actions</span></th>}
+                  <th className="px-4 py-2.5">Characteristic</th><th className="px-4 py-2.5">Value</th><th className="px-4 py-2.5">Provenance</th><th className="px-4 py-2.5">Source</th><th className="px-4 py-2.5">Confidence</th><th className="px-4 py-2.5">Review</th>
+                  <th className="px-4 py-2.5"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {chars.map((c) => (
-                  <tr key={c.id} className={c.review_status === "corrected" || c.review_status === "rejected" ? "bg-slate-50 text-slate-400" : undefined}>
+                  <tr key={c.id} className={c.review_status === "corrected" || c.review_status === "rejected" ? "bg-slate-50 text-slate-400" : c.review_status === "pending" && c.confidence < LOW_CONFIDENCE ? "bg-amber-50/60" : undefined}>
                     <td className="px-4 py-3">
-                      <p className="font-medium whitespace-nowrap text-slate-900">
-                        {c.label} {c.is_critical && <Badge tone="danger" className="ml-1">Critical</Badge>}
-                      </p>
+                      <p className="font-medium whitespace-nowrap text-slate-900">{c.label} {c.is_critical && <Badge tone="danger" className="ml-1">Critical</Badge>}</p>
                       <p className="text-xs text-slate-500">{humanize(c.characteristic_type)}</p>
                     </td>
                     <td className={`px-4 py-3 font-mono text-xs whitespace-nowrap ${c.review_status === "corrected" ? "line-through" : "text-slate-900"}`}>{formatCharacteristic(c)}</td>
@@ -304,7 +317,7 @@ export function AnalysisTab({ rfq }: { rfq: Rfq }) {
                           {c.raw_text && <p className="truncate font-mono text-slate-500" title={c.raw_text}>“{c.raw_text}”</p>}
                         </>
                       ) : (
-                        <p className="truncate" title={c.raw_text ?? undefined}>{c.raw_text ?? "Entered manually"}</p>
+                        <p>Entered manually</p>
                       )}
                     </td>
                     <td className="px-4 py-3"><ConfidenceMeter value={c.confidence} /></td>
@@ -312,17 +325,20 @@ export function AnalysisTab({ rfq }: { rfq: Rfq }) {
                       <EnumBadge value={c.review_status} tones={REVIEW_TONES} />
                       {c.reviewed_by && <p className="mt-0.5 text-xs whitespace-nowrap text-slate-500">{c.reviewed_by}</p>}
                     </td>
-                    {canReview && (
-                      <td className="px-4 py-3">
-                        {c.review_status === "pending" && (
-                          <div className="flex gap-1">
+                    <td className="px-4 py-3">
+                      <div className="flex gap-1">
+                        {c.source_document_id && c.bbox && (
+                          <button type="button" onClick={() => setViewing(c)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100" aria-label={`Show ${c.label} on the drawing`} title="Show on drawing"><Eye className="h-4 w-4" /></button>
+                        )}
+                        {canReview && c.review_status === "pending" && (
+                          <>
                             <button type="button" onClick={() => confirm.mutate(c.id)} className="rounded p-1.5 text-emerald-700 hover:bg-emerald-50" aria-label={`Confirm ${c.label}`} title="Confirm"><Check className="h-4 w-4" /></button>
                             <button type="button" onClick={() => setModal({ open: true, editing: c })} className="rounded p-1.5 text-navy-700 hover:bg-navy-50" aria-label={`Correct ${c.label}`} title="Correct"><Pencil className="h-4 w-4" /></button>
                             <button type="button" onClick={() => reject.mutate(c.id)} className="rounded p-1.5 text-red-600 hover:bg-red-50" aria-label={`Reject ${c.label}`} title="Reject"><X className="h-4 w-4" /></button>
-                          </div>
+                          </>
                         )}
-                      </td>
-                    )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -349,12 +365,10 @@ export function AnalysisTab({ rfq }: { rfq: Rfq }) {
                 </div>
                 <div className="min-w-0 flex-1 text-sm">
                   <p className={f.status === "open" ? "text-slate-900" : "text-slate-500 line-through"}>{f.message}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">Ask: {f.suggested_clarification}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{f.finding_type === "info" ? f.suggested_clarification : `Ask: ${f.suggested_clarification}`}</p>
                   {f.resolution_note && <p className="mt-1 text-xs text-emerald-800">{humanize(f.status)}: {f.resolution_note}</p>}
                 </div>
-                {f.status === "open" && canReview && (
-                  <Button size="sm" variant="secondary" onClick={() => setFinding(f)}>Close finding</Button>
-                )}
+                {f.status === "open" && canReview && <Button size="sm" variant="secondary" onClick={() => setFinding(f)}>Close finding</Button>}
               </li>
             ))}
           </ul>
@@ -363,6 +377,7 @@ export function AnalysisTab({ rfq }: { rfq: Rfq }) {
 
       <CharacteristicModal open={modal.open} editing={modal.editing} rfqId={rfq.id} onClose={() => setModal({ open: false, editing: null })} />
       <FindingModal finding={finding} onClose={() => setFinding(null)} />
+      <SourceViewer characteristic={viewing} filename={docName(viewing?.source_document_id ?? null)} onClose={() => setViewing(null)} />
     </div>
   );
 }

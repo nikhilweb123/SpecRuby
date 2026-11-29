@@ -5,6 +5,7 @@ import { DEMO_RFQ } from "./ids";
 import { evaluateFeasibility } from "./rules";
 import * as svc from "./service";
 import { getDb } from "./store";
+import type { Characteristic } from "./types";
 
 beforeEach(resetDemo);
 
@@ -22,21 +23,6 @@ describe("live RFQ mirror and status preconditions", () => {
     expect(svc.statusPrecondition(DEMO_RFQ(1), "costed")).toBeNull();
     expect(svc.statusPrecondition(DEMO_RFQ(2), "quoted")).toMatch(/Send a quotation/);
     expect(svc.statusPrecondition(DEMO_RFQ(3), "in_analysis")).toBeNull();
-  });
-});
-
-describe("drawing review provenance", () => {
-  it("keeps the original when a value is corrected", async () => {
-    const corrected = await svc.correctCharacteristic("ch34", { label: "Pressure ports (×4)", characteristic_type: "thread", nominal_value: null, unit: null, upper_tol: null, lower_tol: null, fit_code: null, text_value: "M18 × 1.5, full thread 14 deep", is_critical: false }, "Priya Nair");
-    const original = getDb().characteristics.find((c) => c.id === "ch34")!;
-    expect(original.review_status).toBe("corrected");
-    expect(original.text_value).toBe("M18 × 1.5"); // never overwritten
-    expect(corrected).toMatchObject({ provenance: "user_confirmed", review_status: "confirmed", supersedes_id: "ch34" });
-  });
-
-  it("confirming an extracted value marks it user-confirmed", async () => {
-    const c = await svc.confirmCharacteristic("ch33", "Priya Nair");
-    expect(c.provenance).toBe("user_confirmed");
   });
 });
 
@@ -72,30 +58,50 @@ describe("process plan approval", () => {
   });
 });
 
-describe("feasibility rules", () => {
+describe("feasibility and quality rules (with live characteristics)", () => {
   const db = () => getDb();
-  const charsOf = (id: string) => db().characteristics.filter((c) => c.rfq_id === id);
   const planOf = (id: string) => db().processPlans.find((p) => p.rfq_id === id)!.operations;
+  /** Engineer-confirmed values, as the live analysis API returns them after review. */
+  const char = (rfqId: string, label: string, over: Partial<Characteristic>): Characteristic => ({
+    id: `${rfqId}-${label}`, rfq_id: rfqId, characteristic_type: "diameter", label, nominal_value: null, unit: "mm",
+    upper_tol: null, lower_tol: null, fit_code: null, text_value: null, is_critical: true, provenance: "user_confirmed",
+    method: "pdf_text", source_document_id: null, page: 1, raw_text: label, confidence: 1, review_status: "confirmed",
+    reviewed_by: "Priya Nair", supersedes_id: null, ...over,
+  });
+  const FLANGE = [
+    char(DEMO_RFQ(1), "Bore", { nominal_value: "40", fit_code: "H7", upper_tol: "0.025", lower_tol: "0" }),
+    char(DEMO_RFQ(1), "Bore finish", { characteristic_type: "surface_finish", nominal_value: "1.6", unit: "µm Ra" }),
+  ];
+  const SHAFT = [
+    char(DEMO_RFQ(2), "Journal", { nominal_value: "35", fit_code: "k6", upper_tol: "0.018", lower_tol: "0.002" }),
+    char(DEMO_RFQ(2), "Journal finish", { characteristic_type: "surface_finish", nominal_value: "0.4", unit: "µm Ra" }),
+  ];
+  const BUSH = [char(DEMO_RFQ(4), "OD", { nominal_value: "45", fit_code: "r6", upper_tol: "0.050", lower_tol: "0.034" })];
 
   it("flange: feasible with plating outsourced", () => {
-    const report = evaluateFeasibility(DEMO_RFQ(1), planOf(DEMO_RFQ(1)), db().machines, charsOf(DEMO_RFQ(1)), 1);
-    expect(report.verdict).toBe("feasible_with_outsourcing");
+    expect(evaluateFeasibility(DEMO_RFQ(1), planOf(DEMO_RFQ(1)), db().machines, FLANGE, 1).verdict).toBe("feasible_with_outsourcing");
   });
 
   it("shaft: k6 journals pass because the grinder is in the plan", () => {
-    const report = evaluateFeasibility(DEMO_RFQ(2), planOf(DEMO_RFQ(2)), db().machines, charsOf(DEMO_RFQ(2)), 1);
+    const report = evaluateFeasibility(DEMO_RFQ(2), planOf(DEMO_RFQ(2)), db().machines, SHAFT, 1);
     expect(report.items.find((i) => i.operation === "Tightest tolerance")).toMatchObject({ result: "ok", machines: ["CG-1 Cylindrical Grinder"] });
   });
 
   it("bush: r6 (0.016 band) is not achievable on the bar lathe alone", () => {
-    const report = evaluateFeasibility(DEMO_RFQ(4), planOf(DEMO_RFQ(4)), db().machines, charsOf(DEMO_RFQ(4)), 1);
+    const report = evaluateFeasibility(DEMO_RFQ(4), planOf(DEMO_RFQ(4)), db().machines, BUSH, 1);
     expect(report.verdict).toBe("not_feasible");
     expect(report.items.find((i) => i.result === "tolerance")).toBeDefined();
   });
 
   it("an unavailable machine is not counted", () => {
     const machines = db().machines.map((m) => (m.id === "m4" ? { ...m, is_available: false } : m));
-    const report = evaluateFeasibility(DEMO_RFQ(2), planOf(DEMO_RFQ(2)), machines, charsOf(DEMO_RFQ(2)), 1);
+    const report = evaluateFeasibility(DEMO_RFQ(2), planOf(DEMO_RFQ(2)), machines, SHAFT, 1);
     expect(report.items.find((i) => i.operation.includes("Cylindrical grinding"))?.result).toBe("no_machine");
+  });
+
+  it("quality plan ignores values an engineer hasn't reviewed", async () => {
+    const pending = char(DEMO_RFQ(1), "Unreviewed", { review_status: "pending", provenance: "extracted", fit_code: "H8", nominal_value: "20" });
+    const rows = await svc.generateQualityPlan(DEMO_RFQ(1), [...FLANGE, pending]);
+    expect(rows.map((r) => r.characteristic)).toEqual(["Bore", "Bore finish"]);
   });
 });

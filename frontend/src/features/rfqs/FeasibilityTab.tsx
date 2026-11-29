@@ -9,6 +9,7 @@ import { Card, CardHeader } from "../../components/ui/Card";
 import { Alert, EmptyState, Spinner } from "../../components/ui/States";
 import { approveFeasibility, getFeasibility, getPlanning, runFeasibility } from "../../demo/service";
 import type { Rfq } from "../../demo/types";
+import { analysisApi } from "../../lib/backend";
 import { formatDateTime, humanize } from "../../lib/format";
 import { useAppMutation } from "../../lib/mutation";
 
@@ -25,7 +26,7 @@ export function FeasibilityTab({ rfq }: { rfq: Rfq }) {
   const user = useUser();
   const report = useQuery({ queryKey: ["feasibility", rfq.id], queryFn: () => getFeasibility(rfq.id) });
   const planning = useQuery({ queryKey: ["planning", rfq.id], queryFn: () => getPlanning(rfq.id) });
-  const run = useAppMutation(() => runFeasibility(rfq.id), { success: (r) => `Feasibility v${r.version}: ${humanize(r.verdict)}` });
+  const run = useAppMutation(async () => runFeasibility(rfq.id, (await analysisApi.get(rfq.id)).characteristics), { success: (r) => `Feasibility v${r.version}: ${humanize(r.verdict)}` });
   const approve = useAppMutation(() => approveFeasibility(rfq.id, user.full_name), { success: "Feasibility report approved" });
 
   if (report.isPending || planning.isPending) return <Spinner />;

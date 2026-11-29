@@ -105,7 +105,7 @@ def find_gaps(
                     "minor",
                     v.characteristic_type,
                     f"Low-confidence reading of “{v.raw_text}” on page {v.span.page} ({round(v.confidence * 100)}%).",
-                    f"Please confirm the {v.label.lower()} written as “{v.raw_text}”.",
+                    f"Engineer: check “{v.raw_text}” against the drawing; confirm, correct or reject it.",
                     {"page": v.span.page},
                 )
             )

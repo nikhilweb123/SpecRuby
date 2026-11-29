@@ -106,7 +106,7 @@ _COATING = re.compile(
     r"\b(?:Zn|ZINC|ZINC\s+PLAT(?:E|ING)D?)\b.*?(?P<lo>\d+)\s*-\s*(?P<hi>\d+)\s*(?:µm|um|MICRON)", re.I
 )
 _ANGLE = re.compile(r"(?<![\d.])(?P<nom>\d{1,3}(?:[.,]\d+)?)\s*°(?:\s*(?:" + PM + r")\s*(?P<pm>\d+(?:[.,]\d+)?)\s*°?)?")
-_OCR_DIA = re.compile(r"(?<![\d.,])[0O](?P<nom>\d{1,3}(?:[.,]\d+)?)\s*" + FIT + r"\b")
+_OCR_DIA = re.compile(r"(?<![\d.,\w])[0O]?(?P<nom>\d{1,3}(?:[.,]\d+)?)\s*" + FIT + r"\b")
 _MASS = re.compile(r"\b(?:WT|WEIGHT|MASS)\b\s*[:.]?\s*(?P<v>" + NUM + r")\s*(?P<u>KG|kg|g)\b", re.I)
 _BLOCK = re.compile(r"\b(?P<a>\d{2,4})\s*[xX]\s*(?P<b>\d{2,4})\s*[xX]\s*(?P<c>\d{2,4})\b")
 _HOLES = re.compile(r"\b(?P<n>\d+)\s*[xX]\s*" + DIA + r"\s*(?P<d>" + NUM + r")", re.I)
@@ -135,6 +135,9 @@ def parse_span(span: TextSpan) -> list[ExtractedValue]:
         taken.append((m.start(), m.end()))
         out.append(value)
 
+    # A CAD dimension entity: the number IS a dimension (measured by the CAD system), not free text.
+    if span.kind == "dimension" and re.fullmatch(NUM, text):
+        return [ExtractedValue("linear_dim", "Dimension (CAD)", text, span, 0.95, nominal_value=_num(text), unit="mm")]
     out.extend(_material(span, text))
     for m in _GENERAL_TOL.finditer(text):
         add(
@@ -191,15 +194,16 @@ def parse_span(span: TextSpan) -> list[ExtractedValue]:
             ),
         )
     if span.method == "ocr":
-        # OCR often reads "Ø" as "0"/"O". Only when a fit code follows (a strong sign of a diameter) do we propose it,
-        # marked as inferred with low certainty, keeping the raw text for the engineer to confirm.
+        # OCR often drops "Ø" or reads it as "0"/"O". Only when an ISO fit code follows ("40 H7") do we propose a
+        # diameter: marked inferred, low certainty, raw text kept, for the engineer to confirm. Without a fit code a
+        # bare number is never turned into a dimension. A lost "±" ("28-0.05") is left unparsed (it is ambiguous).
         for m in _OCR_DIA.finditer(text):
             if free(m):
                 add(
                     m,
                     ExtractedValue(
                         "diameter",
-                        "Diameter (Ø read as 0 by OCR)",
+                        "Size with fit (Ø not read by OCR)",
                         m.group(0).strip(),
                         span,
                         0.6,

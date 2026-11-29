@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 os.environ.setdefault("AUTH_RATE_LIMIT_PER_MINUTE", "100000")  # individual tests lower it explicitly
+os.environ.setdefault("CELERY_TASK_ALWAYS_EAGER", "true")  # analysis jobs run inline in API tests
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

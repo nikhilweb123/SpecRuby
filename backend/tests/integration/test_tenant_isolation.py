@@ -172,3 +172,34 @@ def test_documents_are_isolated(two_orgs):
     )
     assert up.status_code == 404
     assert len(a.get(f"{API}/rfqs/{rfq_id}/documents").json()) == 1
+
+
+def test_analysis_is_isolated(two_orgs):
+    from app.modules.documents.demo_files import synthetic_pdf
+
+    a, b = two_orgs["a_owner"], two_orgs["b_owner"]
+    rfq_id = two_orgs["a_rfq"]["id"]
+    doc = a.post(
+        f"{API}/rfqs/{rfq_id}/documents",
+        data={"kind": "drawing_pdf"},
+        files={"file": ("a.pdf", synthetic_pdf("A", ["MATL: EN8", "Bore Ø40 H7"]), "application/pdf")},
+    ).json()
+    assert a.post(f"{API}/rfqs/{rfq_id}/analysis", json={}).status_code == 202
+    result = a.get(f"{API}/rfqs/{rfq_id}/analysis").json()
+    char, finding, job = result["characteristics"][0], result["findings"][0], result["run"]
+    for s in (b, two_orgs["b_viewer"]):
+        assert s.get(f"{API}/rfqs/{rfq_id}/analysis").status_code == 404
+        assert s.get(f"{API}/analysis-jobs/{job['id']}").status_code == 404
+        assert s.get(f"{API}/documents/{doc['id']}/pages/1/image").status_code == 404
+    assert b.post(f"{API}/rfqs/{rfq_id}/analysis", json={}).status_code == 404
+    assert b.post(f"{API}/characteristics/{char['id']}/confirm").status_code == 404
+    assert b.post(f"{API}/characteristics/{char['id']}/reject").status_code == 404
+    body = {"characteristic_type": "diameter", "label": "x", "nominal_value": "1"}
+    assert b.patch(f"{API}/characteristics/{char['id']}", json=body).status_code == 404
+    assert b.post(f"{API}/rfqs/{rfq_id}/characteristics", json=body).status_code == 404
+    assert b.patch(f"{API}/findings/{finding['id']}", json={"status": "waived", "note": "hijack"}).status_code == 404
+    # B's own analysis request with A's document id is refused too
+    b_rfq = two_orgs["b_rfq"]["id"]
+    assert b.post(f"{API}/rfqs/{b_rfq}/analysis", json={"document_ids": [doc["id"]]}).status_code == 404
+    still = a.get(f"{API}/rfqs/{rfq_id}/analysis").json()
+    assert still["characteristics"][0]["review_status"] == "pending" and still["findings"][0]["status"] == "open"

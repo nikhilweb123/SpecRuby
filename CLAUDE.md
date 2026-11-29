@@ -24,7 +24,18 @@ captured in `docs/REQUIREMENTS.md`. Approved design: `docs/ARCHITECTURE.md`, `do
   stored AES-256-GCM encrypted (`EncryptedStorage`, key in `STORAGE_ENCRYPTION_KEY`, object key as AAD), with
   revisions by filename. Downloads are attachment-only and audited; deletes are soft and limited to owner/admin.
   `seed-demo` stores synthetic demo files.
-- Next: Phase 6 (drawing analysis: PDF text, OCR, STEP), then Phases 7+. Replace `demo/service.ts` modules one at
+- Phase 6 is done (2026-11-29): drawing analysis is live. Migration 0004 (analysis_jobs, extracted_text_spans,
+  part_characteristics, analysis_findings). `backend/ai/` is pure: `extract.py` (PyMuPDF text layer with line bboxes;
+  pages with < 20 characters are rendered at 300 dpi, then OpenCV clean-up and RapidOCR, offline ONNX; DXF via ezdxf,
+  where DIMENSION entities count as dimensions), `parse.py` (regex rules; values only when written; fit codes are kept
+  as codes and ISO 286 limits are NOT computed; OCR text like "40 H7" without Ø becomes an *inferred* diameter at ≤ 0.6
+  confidence; a lost ± ("28-0.05") is left unparsed), `gaps.py` (missing, conflict and low-confidence findings).
+  The job runs in Celery (`analysis.run_drawing_analysis`, idempotent) and charges
+  `ANALYSIS_CREDITS_PER_DOCUMENT` (10), refunded on failure. A re-run replaces only unreviewed machine readings.
+  Review: confirm, correct (new row supersedes; the original is kept), reject, manual entry; findings are resolved
+  or waived with a note. Costing, feasibility and quality read only confirmed or entered values from the API.
+  STEP geometry is NOT analysed yet (no OCP), and the LLM step is not implemented (off by default anyway).
+- Next: Phase 7 (masters + cost estimation persisted server-side), then Phases 8+. Replace `demo/service.ts` modules one at
   a time and keep the screen behaviour.
 - Open questions (REQUIREMENTS.md §5) are unanswered, so the documented defaults apply: INR + configurable GST,
   demo-labelled benchmark data, LLM off by default (Claude adapter first), DXF but not DWG, manual plan/credit
@@ -81,8 +92,13 @@ captured in `docs/REQUIREMENTS.md`. Approved design: `docs/ARCHITECTURE.md`, `do
 - Backend unit tests: `cd backend && .venv/Scripts/python -m pytest -m "not integration"`
 - Lint/format: `.venv/Scripts/python -m ruff check . && .venv/Scripts/python -m ruff format --check .`
 - Integration (native, against the compose Postgres and Redis): set `DATABASE_URL=...@127.0.0.1:5433/specruby_test`
-  and `REDIS_URL=redis://127.0.0.1:6379/0`, then `pytest -m integration` (45 tests; the worker must run for the Celery
-  test). Tests never flush Redis; they only delete their own keys.
+  and `REDIS_URL=redis://127.0.0.1:6379/0`, then `pytest -m integration`. Analysis jobs run inline
+  (`CELERY_TASK_ALWAYS_EAGER=true`, set by the integration conftest). Tests never flush Redis; they only delete their
+  own keys.
+- Sample drawings for tests live in `app/modules/documents/demo_files.py`: vector PDF, image-only noisy scan, PNG and
+  DXF. Their PDFs declare WinAnsiEncoding so ±, Ø and µ render correctly (a missing encoding turned ± into –).
+- Native worker for the browser tour: `.venv/Scripts/python -m celery -A worker.celery_app worker -P solo
+  -Q default,analysis,documents`.
 - Frontend UI tests use `src/test/fakeApi.ts`, which routes fetch to handlers so the real client is exercised.
 - Frontend: `cd frontend && npm run typecheck && npm test && npm run build`
   (on this laptop use `npx vitest run --no-file-parallelism --testTimeout=120000`; RAM and CPU are very tight)

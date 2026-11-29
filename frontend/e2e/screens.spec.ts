@@ -86,9 +86,20 @@ test("tour every screen without errors or overflow", async ({ page }, info) => {
     await noHorizontalOverflow(page);
   }
 
+  // Engineer review first: confirm the extracted material so costing may use it (pending readings are never used)
+  await page.getByRole("tab", { name: "Drawing analysis" }).click();
+  await expect(page.getByRole("heading", { name: "Extracted characteristics" })).toBeVisible();
+  const confirmMaterial = page.getByRole("button", { name: "Confirm Material" });
+  if (await confirmMaterial.count()) {
+    await confirmMaterial.first().click(); // an earlier viewport's run may already have confirmed it
+    await expect(confirmMaterial).toHaveCount(0);
+  }
+
   // Real calculation against the backend engine
   await page.getByRole("tab", { name: "Costing" }).click();
   await page.getByRole("button", { name: "Pre-fill from RFQ data" }).click();
+  // Drawing values are pending review, so pre-fill leaves gross weight blank; the estimator enters it (stock Ø118 × 33.2)
+  await page.getByLabel(/Gross weight/).fill("2.85");
   await page.getByLabel(/Secondary operations/).fill("12"); // outsourced plating, per vendor quote
   await page.getByRole("button", { name: "Calculate" }).click();
   const result = page.locator("section", { has: page.getByRole("heading", { name: "Result" }) });
@@ -113,10 +124,23 @@ test("tour every screen without errors or overflow", async ({ page }, info) => {
   const saved = await download.path();
   expect(readFileSync(saved).equals(pdf)).toBe(true);
 
+  // Live analysis through the Celery worker: this PDF has no text, so it must say so (and invent nothing)
+  await page.getByRole("tab", { name: "Drawing analysis" }).click();
+  await page.getByRole("button", { name: /^(Run|Re-run) analysis$/ }).click();
+  await expect(page.getByText(/Analysis finished/)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText(/No readable text was found/).first()).toBeVisible();
+
   // Review screen with pending values (source file names come from the live documents API), and a quotation document
   await page.goto(`/rfqs/${RFQ(3)}?tab=analysis`);
   await expect(page.getByText("Engineering review required")).toBeVisible();
   await expect(page.getByText("HM-118_scan.pdf · p.1").first()).toBeVisible();
+  await expect(page.getByText(/OCR \(scanned page\)/)).toBeVisible(); // real pipeline output from seed-demo
+  // Source viewer: the rendered page with the region the value was read from highlighted
+  await page.getByRole("button", { name: /^Show .* on the drawing$/ }).first().click();
+  await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
+  await expect(page.getByLabel("Source region")).toBeVisible();
+  await shot(page, "19b-source-viewer", p);
+  await page.keyboard.press("Escape");
   await shot(page, "19-review-pending", p);
   await noHorizontalOverflow(page);
   await page.goto("/quotations/qt1");

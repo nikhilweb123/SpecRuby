@@ -1,5 +1,5 @@
 /** Typed client for the persistent backend modules (docs/API_STRUCTURE.md). */
-import type { Customer, DocumentKind, PartFamily, Rfq, RfqStatus } from "../demo/types";
+import type { Characteristic, Customer, DocumentKind, Finding, PartFamily, Rfq, RfqStatus } from "../demo/types";
 import { api, apiBlob, apiFetch, setAccessToken } from "./api";
 
 export type OrgRole = "org_owner" | "org_admin" | "engineer" | "estimator" | "viewer";
@@ -90,6 +90,8 @@ export interface RfqPage {
 
 export interface Dashboard {
   open_rfqs: number;
+  pending_review: number;
+  open_findings: number;
   by_status: Partial<Record<RfqStatus, number>>;
   due_soon: Rfq[];
 }
@@ -210,4 +212,43 @@ export const documentApi = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
   remove: (id: string) => api.delete(`/documents/${id}`),
+};
+
+export type AnalysisCharacteristic = Characteristic & { bbox: number[] | null };
+
+export interface AnalysisJob {
+  id: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  progress_pct: number;
+  document_ids: string[];
+  methods: string[];
+  warnings: string[];
+  error_code: string | null;
+  error_message: string | null;
+  credits_charged: number;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface AnalysisResult {
+  run: AnalysisJob | null;
+  characteristics: AnalysisCharacteristic[];
+  findings: Finding[];
+}
+
+export type CharacteristicInput = Pick<
+  Characteristic,
+  "characteristic_type" | "label" | "nominal_value" | "unit" | "upper_tol" | "lower_tol" | "fit_code" | "text_value" | "is_critical"
+>;
+
+export const analysisApi = {
+  get: (rfqId: string) => api.get<AnalysisResult>(`/rfqs/${rfqId}/analysis`),
+  start: (rfqId: string, document_ids?: string[]) => api.post<AnalysisJob>(`/rfqs/${rfqId}/analysis`, { document_ids }),
+  confirm: (id: string) => api.post<AnalysisCharacteristic>(`/characteristics/${id}/confirm`),
+  reject: (id: string) => api.post<AnalysisCharacteristic>(`/characteristics/${id}/reject`),
+  correct: (id: string, values: CharacteristicInput) => api.patch<AnalysisCharacteristic>(`/characteristics/${id}`, values),
+  add: (rfqId: string, values: CharacteristicInput) => api.post<AnalysisCharacteristic>(`/rfqs/${rfqId}/characteristics`, values),
+  resolveFinding: (id: string, status: "resolved" | "waived", note: string) => api.patch<Finding>(`/findings/${id}`, { status, note }),
+  /** Object URL of a rendered page (revoke it when done). */
+  pageImage: async (documentId: string, page: number) => URL.createObjectURL(await apiBlob(`/documents/${documentId}/pages/${page}/image`)),
 };

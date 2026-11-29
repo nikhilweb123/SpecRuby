@@ -179,7 +179,7 @@ so workers run in Docker during development. Docker Desktop is therefore a prere
 | Jobs | Celery 5, Redis | required by brief |
 | Storage | `Storage` interface: local-volume backend (Phase 2), S3 backend via boto3 (Phase 14) | MinIO stopped publishing community Docker images in 2025, so no MinIO dependency; callers never see the backend |
 | PDF read | PyMuPDF | fast, word bboxes, renders pages |
-| OCR | Tesseract 5 via pytesseract, OpenCV | open-source, offline (keeps drawings private) |
+| OCR | **RapidOCR** (PaddleOCR models on ONNX Runtime) + OpenCV pre-processing | offline (drawings never leave the server), pip-installable on Windows and Linux; replaced Tesseract in Phase 6 |
 | STEP | OCP (cadquery-ocp wheels) | pip-installable OpenCascade |
 | DXF | ezdxf | pure Python |
 | PDF/Excel out | WeasyPrint, openpyxl | HTML templates, mature |

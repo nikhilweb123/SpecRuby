@@ -1,6 +1,6 @@
 # SpecRuby – API Structure
 
-Status: Approved. **Implemented:** Auth, Organization & users, Invitations, Subscription & credits (`/plans`, `/subscription`), Customers, RFQs (+ status, history), Documents (upload, list, metadata, download, delete), `/dashboard` (RFQ figures), `/audit`, Platform admin (`/admin/organizations`, plan, credits), Calculations. The other groups are still planned. REST, JSON, base path `/api/v1`. OpenAPI docs at `/api/docs` (disabled in production).
+Status: Approved. **Implemented:** Auth, Organization & users, Invitations, Subscription & credits (`/plans`, `/subscription`), Customers, RFQs (+ status, history), Documents (upload, list, metadata, download, delete, page images), Analysis (start job, results, job status, characteristic confirm/correct/reject/add, finding resolve/waive), `/dashboard` (RFQ figures), `/audit`, Platform admin (`/admin/organizations`, plan, credits), Calculations. The other groups are still planned. REST, JSON, base path `/api/v1`. OpenAPI docs at `/api/docs` (disabled in production).
 
 ## Conventions
 
@@ -58,7 +58,8 @@ Status: Approved. **Implemented:** Auth, Organization & users, Invitations, Subs
   (`nosniff`, `no-store`, sandbox CSP) and writes an audit entry. A presigned URL replaces this with S3 in Phase 14.
 - Upload errors: 415 `UNSUPPORTED_FILE` (content doesn't match the type or extension, or is empty), 413
   `FILE_TOO_LARGE`, 409 `DOCUMENT_LIMIT` / `RFQ_CLOSED`, 422 `INVALID_KIND`
-- GET `/documents/{doc_id}/pages/{n}/image` (rendered preview for the review viewer) *(Phase 6)*
+- GET `/documents/{doc_id}/pages/{n}/image`: PNG preview of a PDF page or image (for the review viewer); bboxes
+  are normalised 0–1 so the UI highlights regions at any size
 - DELETE `/documents/{doc_id}` (O,A; soft, audited)
 
 ### Analysis `/rfqs/{id}/analysis`
