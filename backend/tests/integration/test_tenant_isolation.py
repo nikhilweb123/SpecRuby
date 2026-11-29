@@ -203,3 +203,72 @@ def test_analysis_is_isolated(two_orgs):
     assert b.post(f"{API}/rfqs/{b_rfq}/analysis", json={"document_ids": [doc["id"]]}).status_code == 404
     still = a.get(f"{API}/rfqs/{rfq_id}/analysis").json()
     assert still["characteristics"][0]["review_status"] == "pending" and still["findings"][0]["status"] == "open"
+
+
+def test_costing_is_isolated(two_orgs):
+    from datetime import date
+
+    a, b = two_orgs["a_owner"], two_orgs["b_owner"]
+    machine = a.post(
+        f"{API}/machines",
+        json={
+            "name": "A lathe",
+            "machine_type": "Lathe",
+            "achievable_tolerance_mm": "0.01",
+            "achievable_ra_um": "0.8",
+            "operations": ["turning"],
+        },
+    ).json()
+    a.post(
+        f"{API}/machines/{machine['id']}/rates",
+        json={"hourly_rate": "650", "labour_rate_per_hour": "150", "effective_from": str(date.today())},
+    )
+    material = a.post(f"{API}/materials", json={"grade": "A steel", "form": "bar", "density_kg_m3": "7850"}).json()
+    a.post(
+        f"{API}/materials/{material['id']}/rates",
+        json={"rate_per_kg": "78", "scrap_rate_per_kg": "28", "effective_from": str(date.today())},
+    )
+    body = {
+        "quantities": [10],
+        "material": {"material_id": material["id"], "gross_weight_kg": "1", "wastage_pct": "0"},
+        "operations": [
+            {"description": "Turn", "machine_id": machine["id"], "setup_minutes": "10", "cycle_minutes": "5"}
+        ],
+        "rejection_pct": "0",
+        "overhead_pct": "0",
+        "profit_pct": "0",
+    }
+    estimate = a.post(f"{API}/rfqs/{two_orgs['a_rfq']['id']}/estimates", json=body).json()
+
+    for s in (b, two_orgs["b_viewer"]):
+        assert s.get(f"{API}/machines").json() == [] and s.get(f"{API}/materials").json() == []
+        assert s.get(f"{API}/machines/{machine['id']}/rates").status_code == 404
+        assert s.get(f"{API}/estimates/{estimate['id']}").status_code == 404
+        assert s.get(f"{API}/rfqs/{two_orgs['a_rfq']['id']}/estimates").status_code == 404
+        assert s.get(f"{API}/estimates/compare", params={"a": estimate["id"], "b": estimate["id"]}).status_code == 404
+    assert (
+        b.put(
+            f"{API}/machines/{machine['id']}",
+            json={
+                "name": "Hijack",
+                "machine_type": "x",
+                "achievable_tolerance_mm": "1",
+                "achievable_ra_um": "1",
+                "operations": ["turning"],
+            },
+        ).status_code
+        == 404
+    )
+    assert b.delete(f"{API}/materials/{material['id']}").status_code == 404
+    assert (
+        b.post(
+            f"{API}/machines/{machine['id']}/rates",
+            json={"hourly_rate": "1", "labour_rate_per_hour": "1", "effective_from": "2030-01-01"},
+        ).status_code
+        == 404
+    )
+    assert b.post(f"{API}/estimates/{estimate['id']}/approve").status_code == 404
+    # B can't price its own RFQ with A's masters (they don't exist for B)
+    r = b.post(f"{API}/rfqs/{two_orgs['b_rfq']['id']}/estimates/preview", json=body)
+    assert r.status_code == 404
+    assert a.get(f"{API}/estimates/{estimate['id']}").json()["status"] == "draft"

@@ -153,7 +153,7 @@ export function UsersPage() {
 }
 
 // ── Organisation & plan ─────────────────────────────────────────────────────
-type OrgForm = { name: string; legal_name: string; gstin: string; address: string; city: string; gst_pct: string; quote_validity_days: string; quote_terms: string; default_overhead_pct: string; default_margin_pct: string };
+type OrgForm = { name: string; legal_name: string; gstin: string; address: string; city: string; gst_pct: string; quote_validity_days: string; quote_terms: string; default_overhead_pct: string; default_margin_pct: string; default_rejection_pct: string; default_wastage_pct: string };
 
 export function OrganizationPage() {
   const { organization, reload, can } = useAuth();
@@ -165,7 +165,7 @@ export function OrganizationPage() {
     const st = organization.settings;
     setForm({ name: organization.name, legal_name: organization.legal_name, gstin: organization.gstin, address: organization.address, city: organization.city,
       gst_pct: st.gst_pct ?? "", quote_validity_days: st.quote_validity_days ? String(st.quote_validity_days) : "", quote_terms: st.quote_terms,
-      default_overhead_pct: st.default_overhead_pct ?? "", default_margin_pct: st.default_margin_pct ?? "" });
+      default_overhead_pct: st.default_overhead_pct ?? "", default_margin_pct: st.default_margin_pct ?? "", default_rejection_pct: st.default_rejection_pct ?? "", default_wastage_pct: st.default_wastage_pct ?? "" });
   }, [organization]);
   const save = useAppMutation(orgApi.update, { success: "Organisation settings saved", onSuccess: () => void reload() });
 
@@ -180,14 +180,14 @@ export function OrganizationPage() {
     const next: Record<string, string> = {};
     if (form.name.trim().length < 2) next.name = "Enter the display name";
     if (form.gstin && !/^[0-9A-Z]{15}$/.test(form.gstin)) next.gstin = "GSTIN has 15 letters/digits";
-    for (const k of ["gst_pct", "default_overhead_pct", "default_margin_pct"] as const) if (!pct(form[k])) next[k] = "0–100";
+    for (const k of ["gst_pct", "default_overhead_pct", "default_margin_pct", "default_rejection_pct", "default_wastage_pct"] as const) if (!pct(form[k])) next[k] = "0–100";
     if (form.quote_validity_days && (!/^\d+$/.test(form.quote_validity_days) || Number(form.quote_validity_days) < 1)) next.quote_validity_days = "Whole number of days";
     setErrors(next);
     if (Object.keys(next).length) return;
     save.mutate(
       { name: form.name.trim(), legal_name: form.legal_name.trim(), gstin: form.gstin, address: form.address.trim(), city: form.city.trim(),
         settings: { gst_pct: blank(form.gst_pct), quote_validity_days: form.quote_validity_days ? Number(form.quote_validity_days) : null, quote_terms: form.quote_terms,
-          default_overhead_pct: blank(form.default_overhead_pct), default_margin_pct: blank(form.default_margin_pct) } },
+          default_overhead_pct: blank(form.default_overhead_pct), default_margin_pct: blank(form.default_margin_pct), default_rejection_pct: blank(form.default_rejection_pct), default_wastage_pct: blank(form.default_wastage_pct) } },
       { onError: (err) => setErrors(Object.fromEntries(Object.entries(fieldErrors(err)).map(([k, v]) => [k.replace("settings.", ""), v]))) },
     );
   }
@@ -208,7 +208,9 @@ export function OrganizationPage() {
               <Field label="GST on quotations (%)" error={errors.gst_pct}><Input value={form.gst_pct} onChange={set("gst_pct")} inputMode="decimal" /></Field>
               <Field label="Quotation validity (days)" error={errors.quote_validity_days}><Input value={form.quote_validity_days} onChange={set("quote_validity_days")} inputMode="numeric" /></Field>
               <Field label="Default overhead (%)" hint="Offered on new estimates; blank = enter per estimate" error={errors.default_overhead_pct}><Input value={form.default_overhead_pct} onChange={set("default_overhead_pct")} inputMode="decimal" /></Field>
-              <Field label="Default margin (%)" hint="Offered on new estimates; blank = enter per estimate" error={errors.default_margin_pct}><Input value={form.default_margin_pct} onChange={set("default_margin_pct")} inputMode="decimal" /></Field>
+              <Field label="Default profit (%)" hint="Offered on new estimates; blank = enter per estimate" error={errors.default_margin_pct}><Input value={form.default_margin_pct} onChange={set("default_margin_pct")} inputMode="decimal" /></Field>
+              <Field label="Default rejection allowance (%)" hint="Offered on new estimates" error={errors.default_rejection_pct}><Input value={form.default_rejection_pct} onChange={set("default_rejection_pct")} inputMode="decimal" /></Field>
+              <Field label="Default material wastage (%)" hint="Cutting/handling loss on stock" error={errors.default_wastage_pct}><Input value={form.default_wastage_pct} onChange={set("default_wastage_pct")} inputMode="decimal" /></Field>
               <Field label="Standard quotation terms" className="sm:col-span-2"><Textarea value={form.quote_terms} onChange={set("quote_terms")} className="min-h-24" /></Field>
               <div className="sm:col-span-2"><Button type="submit" loading={save.isPending}>Save settings</Button></div>
             </form>

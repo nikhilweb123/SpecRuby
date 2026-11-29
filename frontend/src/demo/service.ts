@@ -9,13 +9,8 @@ import { evaluateFeasibility, generateQualityItems, templateOperations } from ".
 import { audit, fail, getDb, newId, resetDemoDb, respond, save } from "./store";
 import type {
   Characteristic,
-  CostInputSources,
-  CostInputs,
-  Estimate,
   Machine,
-  Material,
   Operation,
-  PieceCostResult,
   QualityItem,
   Quotation,
   QuoteLine,
@@ -45,48 +40,6 @@ export function resetDemo() {
   return respond(true);
 }
 
-// ── Machines & materials ────────────────────────────────────────────────────
-export const listMachines = () => respond(getDb().machines);
-export function saveMachine(machine: Omit<Machine, "id"> & { id?: string }) {
-  const db = getDb();
-  if (machine.id) {
-    Object.assign(find(db.machines, machine.id, "Machine"), machine);
-    audit("update", "machine", machine.name, "Machine updated");
-  } else {
-    db.machines.push({ ...machine, id: newId("m") });
-    audit("create", "machine", machine.name, "Machine added");
-  }
-  return respond(true);
-}
-export function deleteMachine(id: string) {
-  const db = getDb();
-  const m = find(db.machines, id, "Machine");
-  if (db.processPlans.some((p) => p.operations.some((o) => o.machine_id === id))) return fail(`${m.name} is used in a process plan; mark it unavailable instead`, "IN_USE");
-  db.machines = db.machines.filter((x) => x.id !== id);
-  audit("delete", "machine", m.name, "Machine removed");
-  return respond(true);
-}
-
-export const listMaterials = () => respond(getDb().materials);
-export function saveMaterial(material: Omit<Material, "id"> & { id?: string }) {
-  const db = getDb();
-  if (material.id) {
-    Object.assign(find(db.materials, material.id, "Material"), material);
-    audit("update", "material", material.grade, "Material / rate updated");
-  } else {
-    db.materials.push({ ...material, id: newId("mt") });
-    audit("create", "material", material.grade, "Material added");
-  }
-  return respond(true);
-}
-export function deleteMaterial(id: string) {
-  const db = getDb();
-  const m = find(db.materials, id, "Material");
-  db.materials = db.materials.filter((x) => x.id !== id);
-  audit("delete", "material", m.grade, "Material removed");
-  return respond(true);
-}
-
 // ── Process planning, quality, feasibility ──────────────────────────────────
 export function getPlanning(rfqId: string) {
   const db = getDb();
@@ -97,11 +50,12 @@ export function getPlanning(rfqId: string) {
   });
 }
 
-export function generatePlan(rfqId: string) {
+/** `machines` are the live machines (lib/queries.ts useRuleMachines). */
+export function generatePlan(rfqId: string, machines: Machine[]) {
   const db = getDb();
   const rfq = rfqOf(rfqId);
   if (db.processPlans.some((p) => p.rfq_id === rfqId)) return fail("A plan already exists for this RFQ", "CONFLICT");
-  const plan = { rfq_id: rfqId, version: 1, status: "draft" as const, approved_by: null, approved_at: null, operations: templateOperations(rfq.part_family, db.machines, newId) };
+  const plan = { rfq_id: rfqId, version: 1, status: "draft" as const, approved_by: null, approved_at: null, operations: templateOperations(rfq.part_family, machines, newId) };
   db.processPlans.push(plan);
   audit("create", "process_plan", rfq.rfq_number, `Generated ${rfq.part_family} template plan (times to be entered)`);
   return respond(plan);
@@ -164,12 +118,12 @@ export const getFeasibility = (rfqId: string) => {
 };
 
 /** `characteristics` come from the live analysis API. */
-export function runFeasibility(rfqId: string, characteristics: Characteristic[]) {
+export function runFeasibility(rfqId: string, characteristics: Characteristic[], machines: Machine[]) {
   const db = getDb();
   const plan = db.processPlans.find((p) => p.rfq_id === rfqId);
   if (!plan) return fail("Create a process plan first: feasibility checks each planned operation", "PRECONDITION");
   const previous = db.feasibility.filter((f) => f.rfq_id === rfqId).length;
-  const report = evaluateFeasibility(rfqId, plan.operations, db.machines, characteristics, previous + 1);
+  const report = evaluateFeasibility(rfqId, plan.operations, machines, characteristics, previous + 1);
   db.feasibility.push(report);
   audit("run", "feasibility", rfqOf(rfqId).rfq_number, `Feasibility v${report.version}: ${report.verdict}`);
   return respond(report);
@@ -184,39 +138,14 @@ export function approveFeasibility(rfqId: string, approver: string) {
   return respond(report);
 }
 
-// ── Estimates ───────────────────────────────────────────────────────────────
-export const listEstimates = (rfqId: string) => respond(getDb().estimates.filter((e) => e.rfq_id === rfqId).sort((a, b) => b.version - a.version));
-
-export function saveEstimate(rfqId: string, inputs: CostInputs, sources: CostInputSources, result: PieceCostResult, author: string) {
-  const db = getDb();
-  const version = db.estimates.filter((e) => e.rfq_id === rfqId).length + 1;
-  const estimate: Estimate = { id: newId("e"), rfq_id: rfqId, version, status: "draft", inputs, input_sources: sources, result, created_by: author, created_at: new Date().toISOString(), approved_by: null };
-  db.estimates.push(estimate);
-  const rfq = rfqOf(rfqId);
-  audit("create", "estimate", `${rfq.rfq_number} v${version}`, `Estimate saved: ₹${result.price_per_piece} per piece`);
-  return respond(estimate);
-}
-
-export function approveEstimate(id: string, approver: string) {
-  const db = getDb();
-  const estimate = find(db.estimates, id, "Estimate");
-  for (const e of db.estimates) if (e.rfq_id === estimate.rfq_id && e.status === "approved") e.status = "superseded";
-  estimate.status = "approved";
-  estimate.approved_by = approver;
-  const rfq = rfqOf(estimate.rfq_id);
-  audit("approve", "estimate", `${rfq.rfq_number} v${estimate.version}`, `Approved estimate: ₹${estimate.result.price_per_piece} per piece`);
-  return respond(estimate);
-}
-
 // ── Quotations ──────────────────────────────────────────────────────────────
 export const listQuotations = () => respond([...getDb().quotations].sort((a, b) => b.created_at.localeCompare(a.created_at)));
 export const getQuotation = (id: string) => respond(find(getDb().quotations, id, "Quotation"));
 
+/** The estimate is live (approved server-side); the caller passes its id and the priced lines. */
 export function createQuotation(input: { rfq_id: string; estimate_id: string; lines: QuoteLine[]; tax_pct: string; subtotal: string; tax_amount: string; grand_total: string; terms: string; valid_until: string }) {
   const db = getDb();
   const rfq = rfqOf(input.rfq_id);
-  const estimate = find(db.estimates, input.estimate_id, "Estimate");
-  if (estimate.status !== "approved") return fail("Quotations can only be created from an approved estimate", "PRECONDITION");
   db.sequences.quote += 1;
   const quote: Quotation = { ...input, id: newId("qt"), quote_number: `Q-${new Date().getFullYear()}-${String(db.sequences.quote).padStart(4, "0")}`, revision: 0, customer_id: rfq.customer_id, status: "draft", created_at: new Date().toISOString(), sent_at: null };
   db.quotations.push(quote);
@@ -260,7 +189,6 @@ export function getDemoStats() {
   const won = decided.filter((q) => q.status === "accepted").length;
   return respond({
     pendingApprovals:
-      db.estimates.filter((e) => e.status === "draft").length +
       db.processPlans.filter((p) => p.status === "draft").length +
       db.feasibility.filter((f) => f.status === "draft").length,
     winRate: decided.length ? Math.round((won / decided.length) * 100) : null,
@@ -268,16 +196,9 @@ export function getDemoStats() {
   });
 }
 
-/** Whether demo-module data satisfies the precondition for moving an RFQ to `to` (the API enforces the graph). */
+/** Demo-module precondition for `quoted` (costed/approved rules are enforced by the API). */
 export function statusPrecondition(rfqId: string, to: RfqStatus): string | null {
   const db = getDb();
-  if (to === "costed" && !db.estimates.some((e) => e.rfq_id === rfqId)) return "Save a cost estimate before marking the RFQ as costed";
-  if (to === "approved" && !db.estimates.some((e) => e.rfq_id === rfqId && e.status === "approved")) return "An engineer must approve an estimate first";
   if (to === "quoted" && !db.quotations.some((q) => q.rfq_id === rfqId && q.status !== "draft")) return "Send a quotation before marking the RFQ as quoted";
   return null;
-}
-
-export function getMasters() {
-  const db = getDb();
-  return respond({ machines: db.machines, materials: db.materials });
 }

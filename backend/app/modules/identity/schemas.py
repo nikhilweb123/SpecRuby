@@ -63,6 +63,8 @@ class OrganizationSettings(BaseModel):
     quote_terms: str = Field(default="", max_length=4000)
     default_overhead_pct: Decimal | None = Field(default=None, ge=0, le=500)
     default_margin_pct: Decimal | None = Field(default=None, ge=0, le=500)
+    default_rejection_pct: Decimal | None = Field(default=None, ge=0, le=100)
+    default_wastage_pct: Decimal | None = Field(default=None, ge=0, le=100)
 
 
 class OrganizationOut(BaseModel):

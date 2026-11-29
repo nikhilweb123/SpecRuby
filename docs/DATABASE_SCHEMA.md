@@ -112,6 +112,8 @@ Status: Approved. PostgreSQL 16, SQLAlchemy 2.0, Alembic. **Implemented so far (
 
 ## 6. Costing
 
+> **As built (migration 0005, Phase 7).** `machines`, `machine_rates` (hourly_rate, labour_rate_per_hour, effective_from; unique per machine and date, no effective_to: the latest date ≤ today wins), `materials`, `material_rates` (rate_per_kg, scrap_rate_per_kg), `secondary_processes` (rate_basis `per_piece|per_kg|per_batch`), `process_rates` (rate, minimum_charge), `cutting_tools` (unit_cost, parts_per_tool). Machine operations are a string array on `machines` for now. Masters are soft-deleted. `cost_estimates`: id, organization_id, rfq_id, version (unique per RFQ), status `draft|approved|superseded`, quantities, inputs (jsonb: resolved inputs, sources, rate ids, rates_as_of), result (jsonb: lines and totals per quantity), engine_version, notes, created_by, approved_by, approved_at. Lines and totals are stored in `result` rather than in separate tables; approving a version supersedes the previous approved one. Organisation-level percentages live in organisation settings. Gauges and cost_settings are not built yet.
+
 **cost_estimates** [T] — id, rfq_id, process_plan_id, version, is_current, status (`draft|approved|superseded`), currency, input_snapshot (jsonb — full resolved CostInput incl. rate version ids), engine_version, approved_by, approved_at
 
 **cost_estimate_lines** [T] — id, estimate_id, quantity (batch), category (`material|machining|setup|labour|tooling|secondary|packaging|freight|rejection|overhead|margin`), description, basis (jsonb: formula inputs), amount_per_piece, amount_total, sequence

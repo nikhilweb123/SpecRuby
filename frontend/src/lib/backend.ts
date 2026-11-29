@@ -10,6 +10,8 @@ export interface OrganizationSettings {
   quote_terms: string;
   default_overhead_pct: string | null;
   default_margin_pct: string | null;
+  default_rejection_pct?: string | null;
+  default_wastage_pct?: string | null;
 }
 
 export interface Organization {
@@ -251,4 +253,165 @@ export const analysisApi = {
   resolveFinding: (id: string, status: "resolved" | "waived", note: string) => api.patch<Finding>(`/findings/${id}`, { status, note }),
   /** Object URL of a rendered page (revoke it when done). */
   pageImage: async (documentId: string, page: number) => URL.createObjectURL(await apiBlob(`/documents/${documentId}/pages/${page}/image`)),
+};
+
+// ── Masters (machines, materials, secondary processes, tools) ─────────────
+export interface Rate {
+  id: string;
+  effective_from: string;
+  note: string;
+  created_at: string;
+  hourly_rate: string | null;
+  labour_rate_per_hour: string | null;
+  rate_per_kg: string | null;
+  scrap_rate_per_kg: string | null;
+  rate: string | null;
+  minimum_charge: string | null;
+}
+
+export interface MachineRecord {
+  id: string;
+  name: string;
+  machine_type: string;
+  make: string;
+  model: string;
+  max_diameter_mm: string | null;
+  max_length_mm: string | null;
+  travel_x_mm: string | null;
+  travel_y_mm: string | null;
+  travel_z_mm: string | null;
+  achievable_tolerance_mm: string;
+  achievable_ra_um: string;
+  operations: string[];
+  is_available: boolean;
+  current_rate: Rate | null;
+}
+
+export interface MaterialRecord {
+  id: string;
+  grade: string;
+  standard: string;
+  category: string;
+  form: "bar" | "plate" | "tube" | "forging" | "casting" | "sheet";
+  density_kg_m3: string;
+  current_rate: Rate | null;
+}
+
+export interface ProcessRecord {
+  id: string;
+  name: string;
+  category: string;
+  rate_basis: "per_piece" | "per_kg" | "per_batch";
+  vendor: string;
+  current_rate: Rate | null;
+}
+
+export interface ToolRecord {
+  id: string;
+  name: string;
+  tool_type: string;
+  unit_cost: string;
+  parts_per_tool: number;
+  in_stock: boolean;
+}
+
+export type MasterKind = "machines" | "materials" | "secondary-processes" | "tools";
+
+function masterApi<T, In>(segment: MasterKind) {
+  return {
+    list: () => api.get<T[]>(`/${segment}`),
+    create: (body: In) => api.post<T>(`/${segment}`, body),
+    update: async (id: string, body: In) => (await apiFetch<T>(`/${segment}/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).data,
+    remove: (id: string) => api.delete(`/${segment}/${id}`),
+    rates: (id: string) => api.get<Rate[]>(`/${segment}/${id}/rates`),
+    addRate: (id: string, body: Record<string, string | null>) => api.post<Rate>(`/${segment}/${id}/rates`, body),
+  };
+}
+
+export const mastersApi = {
+  machines: masterApi<MachineRecord, Omit<MachineRecord, "id" | "current_rate">>("machines"),
+  materials: masterApi<MaterialRecord, Omit<MaterialRecord, "id" | "current_rate">>("materials"),
+  processes: masterApi<ProcessRecord, Omit<ProcessRecord, "id" | "current_rate">>("secondary-processes"),
+  tools: masterApi<ToolRecord, Omit<ToolRecord, "id">>("tools"),
+};
+
+// ── Estimates ─────────────────────────────────────────────────────────────
+export interface EstimateRequest {
+  quantities: number[];
+  material: { material_id?: string | null; description?: string | null; rate_per_kg?: string | null; scrap_rate_per_kg?: string | null; gross_weight_kg?: string | null; net_weight_kg?: string | null; wastage_pct?: string | null };
+  operations: { description: string; machine_id?: string | null; machine_rate_per_hour?: string | null; labour_rate_per_hour?: string | null; setup_minutes?: string | null; cycle_minutes?: string | null; operators?: string }[];
+  tooling: { tool_id?: string | null; description?: string | null; tool_cost?: string | null; parts_per_tool?: string | null }[];
+  one_time: { description: string; amount?: string | null; amortise_over_qty?: number | null }[];
+  secondary: { process_id?: string | null; description?: string | null; basis?: string | null; rate?: string | null; minimum_charge?: string | null; weight_kg?: string | null }[];
+  rejection_pct?: string | null;
+  overhead_pct?: string | null;
+  profit_pct?: string | null;
+  notes?: string;
+}
+
+export interface EstimateLine {
+  category: string;
+  description: string;
+  basis: string;
+  amount: string;
+}
+
+export interface QuantityResult {
+  quantity: number;
+  lines: EstimateLine[];
+  subtotals: Record<string, string>;
+  direct_cost: string;
+  rejection: string;
+  overhead: string;
+  cost_per_piece: string;
+  profit: string;
+  price_per_piece: string;
+  batch_cost: string;
+  batch_price: string;
+}
+
+export interface EstimateResultPayload {
+  engine_version: string;
+  warnings: string[];
+  results: QuantityResult[];
+}
+
+export interface EstimateInputs {
+  quantities: number[];
+  sources: Record<string, string>;
+  rejection_pct: string | null;
+  overhead_pct: string | null;
+  profit_pct: string | null;
+  rates_as_of: string;
+  [key: string]: unknown;
+}
+
+export interface SavedEstimate {
+  id: string;
+  rfq_id: string;
+  version: number;
+  status: "draft" | "approved" | "superseded";
+  quantities: number[];
+  inputs: EstimateInputs;
+  result: EstimateResultPayload;
+  engine_version: string;
+  notes: string;
+  created_by_name: string | null;
+  approved_by_name: string | null;
+  approved_at: string | null;
+  created_at: string;
+}
+
+export interface EstimateComparison {
+  a: { id: string; version: number };
+  b: { id: string; version: number };
+  by_quantity: { quantity: number; changes: { description: string; a: string | null; b: string | null; difference: string }[] }[];
+}
+
+export const estimateApi = {
+  preview: (rfqId: string, body: EstimateRequest) => api.post<{ inputs: EstimateInputs; result: EstimateResultPayload }>(`/rfqs/${rfqId}/estimates/preview`, body),
+  save: (rfqId: string, body: EstimateRequest) => api.post<SavedEstimate>(`/rfqs/${rfqId}/estimates`, body),
+  list: (rfqId: string) => api.get<SavedEstimate[]>(`/rfqs/${rfqId}/estimates`),
+  approve: (id: string) => api.post<SavedEstimate>(`/estimates/${id}/approve`),
+  compare: (a: string, b: string) => api.get<EstimateComparison>("/estimates/compare", { a, b }),
 };

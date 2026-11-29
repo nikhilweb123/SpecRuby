@@ -207,7 +207,31 @@ def _wipe(db: Session) -> None:
     storage = get_storage()
     for key in db.scalars(select(Document.object_key).where(Document.organization_id == DEMO_ORG_ID)):
         storage.delete(key)
-    for model in (AnalysisFinding, PartCharacteristic, ExtractedTextSpan, AnalysisJob):
+    from app.modules.costing.models import (
+        CostEstimate,
+        CuttingTool,
+        Machine,
+        MachineRate,
+        Material,
+        MaterialRate,
+        ProcessRate,
+        SecondaryProcess,
+    )
+
+    for model in (
+        CostEstimate,
+        MachineRate,
+        MaterialRate,
+        ProcessRate,
+        Machine,
+        Material,
+        SecondaryProcess,
+        CuttingTool,
+        AnalysisFinding,
+        PartCharacteristic,
+        ExtractedTextSpan,
+        AnalysisJob,
+    ):
         db.execute(delete(model).where(model.organization_id == DEMO_ORG_ID))
     db.execute(delete(Document).where(Document.organization_id == DEMO_ORG_ID))
     for model in (AuditLog, RfqStatusHistory, Rfq, Customer, CreditEntry, Subscription, Membership):
@@ -240,6 +264,8 @@ def seed_demo(db: Session, reset: bool) -> str:
             "quote_validity_days": 30,
             "default_overhead_pct": "12",
             "default_margin_pct": "15",
+            "default_rejection_pct": "2",
+            "default_wastage_pct": "2",
             "quote_terms": "Prices ex-works, packing included. Payment 45 days from invoice. "
             "Delivery 4–5 weeks from PO and drawing sign-off. Raw material prices "
             "valid for the quotation period only.",
@@ -343,10 +369,17 @@ def seed_demo(db: Session, reset: bool) -> str:
             )
         )
     _seed_documents(db, org.id, owner_id, now)
+    from app.modules.costing.demo_seed import seed_estimates, seed_masters
+
+    seed_masters(db, org.id, owner_id)
+    engineer = db.get(User, _id(30000000, 3))
+    prices = seed_estimates(db, org.id, engineer, lambda n: _id(20000000, n))
+    db.flush()
     analysed = _analyse_demo_drawings(db, org.id, owner_id)
+    priced = "; ".join(f"RFQ-{1000 + n} INR {p['price_per_piece']}/pc x {p['quantity']}" for n, p in prices.items())
     return (
-        f"Demo organisation created ({analysed} drawings analysed by the real pipeline). "
-        "Sign in as owner@demo.example.com / demo123."
+        f"Demo organisation created ({analysed} drawings analysed by the real pipeline; approved estimates: "
+        f"{priced}). Sign in as owner@demo.example.com / demo123."
     )
 
 

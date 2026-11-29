@@ -6,7 +6,7 @@ import { ToastProvider } from "../components/ui/Toast";
 import { AdminPages } from "../features/admin";
 import { AcceptInvitePage, ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from "../features/auth/AuthPages";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
-import { MachinesPage, MaterialsPage } from "../features/masters/MasterPages";
+import { MachinesPage, MaterialsPage, ProcessesToolsPage } from "../features/masters/MasterPages";
 import { QuotationDetailPage, QuotationListPage } from "../features/quotations/QuotationPages";
 import { RfqDetailPage } from "../features/rfqs/RfqDetailPage";
 import { RfqListPage } from "../features/rfqs/RfqListPage";
@@ -49,6 +49,7 @@ export function AppRoutes() {
         <Route path="quotations/:id" element={<QuotationDetailPage />} />
         <Route path="machines" element={<MachinesPage />} />
         <Route path="materials" element={<MaterialsPage />} />
+        <Route path="processes" element={<ProcessesToolsPage />} />
         <Route path="admin/users" element={<RequirePermission permission="users:manage"><AdminPages.Users /></RequirePermission>} />
         <Route path="admin/organization" element={<RequirePermission permission="org:manage"><AdminPages.Organization /></RequirePermission>} />
         <Route path="admin/audit" element={<RequirePermission permission="audit:view"><AdminPages.Audit /></RequirePermission>} />

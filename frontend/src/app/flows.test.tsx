@@ -142,13 +142,25 @@ describe("RFQs", () => {
     });
   });
 
-  it("checks demo-module preconditions before asking the API to change status", async () => {
+  it("shows the server's workflow rule when a status change is refused", async () => {
     const user = userEvent.setup();
     const api = installFakeApi(meFor("estimator"));
+    api.on("POST", /\/status$/, () => [409, { error: { code: "PRECONDITION", message: "Save a cost estimate before marking the RFQ as costed", request_id: "r" } }]);
     renderApp(`/rfqs/${DEMO_RFQ(3)}`);
     await user.selectOptions(await screen.findByLabelText("Change status"), "costed");
     await user.click(screen.getByRole("button", { name: "Update" }));
     expect(await screen.findByText("Save a cost estimate before marking the RFQ as costed")).toBeInTheDocument();
+    expect(api.calls.some((c) => c.path === `/rfqs/${DEMO_RFQ(3)}/status`)).toBe(true);
+  });
+
+  it("checks the demo-module quoting precondition before calling the API", async () => {
+    const user = userEvent.setup();
+    const api = installFakeApi(meFor("estimator"));
+    api.on("GET", `/rfqs/${DEMO_RFQ(6)}`, () => [200, rfq(6, { status: "approved" })]);
+    renderApp(`/rfqs/${DEMO_RFQ(6)}`);
+    await user.selectOptions(await screen.findByLabelText("Change status"), "quoted");
+    await user.click(screen.getByRole("button", { name: "Update" }));
+    expect(await screen.findByText("Send a quotation before marking the RFQ as quoted")).toBeInTheDocument();
     expect(api.calls.some((c) => c.path.endsWith("/status"))).toBe(false);
   });
 
@@ -196,45 +208,82 @@ describe("drawing review (live API)", () => {
   });
 });
 
-describe("costing", () => {
-  it("pre-fills from org settings and demo data, blocks blank outsourced cost, calculates on the backend", async () => {
-    const user = userEvent.setup();
-    const api = installFakeApi(meFor("estimator"));
-    api.on("POST", "/calculations/piece-cost", () => [200, {
-      lines: [{ category: "material", description: "Raw material (rate × gross weight)", amount: "222.30" }],
-      cost_per_piece: "483.00", price_per_piece: "555.45", batch_quantity: 500, batch_price: "277725.00", engine_version: "piece-cost/0.1",
-    }]);
+describe("costing (live API)", () => {
+  const M = (n: number) => `70000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const rate = (over: Record<string, string | null>) => ({ id: "r", effective_from: "2026-10-20", note: "", created_at: "2026-10-20T00:00:00Z", hourly_rate: null, labour_rate_per_hour: null, rate_per_kg: null, scrap_rate_per_kg: null, rate: null, minimum_charge: null, ...over });
+  const machine = (n: number, name: string, ops: string[]) => ({ id: M(n), name, machine_type: "x", make: "", model: "", max_diameter_mm: null, max_length_mm: null, travel_x_mm: null, travel_y_mm: null, travel_z_mm: null, achievable_tolerance_mm: "0.01", achievable_ra_um: "0.8", operations: ops, is_available: true, current_rate: rate({ hourly_rate: "650.00", labour_rate_per_hour: "150.00" }) });
+  const preview = {
+    inputs: { quantities: [500], sources: { "material.rate_per_kg": "Material master · EN8 (080M40) bar (rate from 2026-10-20)" }, rejection_pct: "2", overhead_pct: "12", profit_pct: "15", rates_as_of: "2026-11-29" },
+    result: { engine_version: "estimate/1.0", warnings: [], results: [{ quantity: 500, lines: [{ category: "material", description: "Raw material: EN8 (080M40) bar", basis: "2.85 kg × (1 + 2% wastage) × ₹78/kg", amount: "226.75" }], subtotals: { material: "226.75" }, direct_cost: "306.25", rejection: "6.13", overhead: "37.49", cost_per_piece: "349.87", profit: "52.48", price_per_piece: "402.35", batch_cost: "174935.00", batch_price: "201175.00" }] },
+  };
+
+  function costingApi(role: "estimator" | "engineer" = "estimator") {
+    const api = installFakeApi(meFor(role));
+    api.on("GET", "/machines", () => [200, [machine(1, "LT-1 CNC Lathe", ["turning", "boring"]), machine(3, "VMC-1 Vertical Machining Centre", ["drilling"]), machine(5, "BS-1 Bandsaw", ["sawing"])]]);
+    api.on("GET", "/materials", () => [200, [
+      // Listed first on purpose: its first word "EN" must not match an EN8 drawing
+      { id: "mat-al", grade: "EN AW-6082-T6", standard: "EN 573", category: "Aluminium", form: "plate", density_kg_m3: "2700.00", current_rate: rate({ rate_per_kg: "295.00", scrap_rate_per_kg: "120.00" }) },
+      { id: "mat-en8", grade: "EN8 (080M40)", standard: "BS 970", category: "Carbon steel", form: "bar", density_kg_m3: "7850.00", current_rate: rate({ rate_per_kg: "78.00", scrap_rate_per_kg: "28.00" }) }]]);
+    api.on("GET", "/secondary-processes", () => [200, [{ id: "proc-zn", name: "Zinc plating", category: "plating", rate_basis: "per_kg", vendor: "", current_rate: rate({ rate: "18.00", minimum_charge: "2500.00" }) }]]);
+    api.on("GET", "/tools", () => [200, [{ id: "tool-cnmg", name: "CNMG 120408 insert", tool_type: "Insert", unit_cost: "450.00", parts_per_tool: 60, in_stock: true }]]);
+    api.on("GET", /\/estimates$/, () => [200, []]);
     api.on("GET", /\/analysis$/, () => [200, { run: null, findings: [], characteristics: [
       characteristic({ id: "m", characteristic_type: "material", label: "Material", nominal_value: null, unit: null, fit_code: null, text_value: "EN8 (080M40)", provenance: "user_confirmed", review_status: "confirmed" }),
       characteristic({ id: "w", characteristic_type: "mass", label: "Gross weight", nominal_value: "2.85", unit: "kg", fit_code: null, provenance: "user_entered", review_status: "confirmed", source_document_id: null }),
       characteristic({ id: "p", characteristic_type: "mass", label: "Unreviewed weight", nominal_value: "9.99", unit: "kg", fit_code: null }),
     ] }]);
+    return api;
+  }
+
+  it("pre-fills from confirmed values, the plan and live masters, then previews on the server", async () => {
+    const user = userEvent.setup();
+    const api = costingApi();
+    api.on("POST", /\/estimates\/preview$/, () => [200, preview]);
     renderApp(`/rfqs/${DEMO_RFQ(1)}?tab=costing`);
     await user.click(await screen.findByRole("button", { name: "Pre-fill from RFQ data" }));
-    expect(screen.getByLabelText(/Material rate/)).toHaveValue("78.00");
-    expect(screen.getByLabelText(/Gross weight/)).toHaveValue("2.85"); // the pending 9.99 reading is ignored
-    expect(screen.getByLabelText(/Overhead/)).toHaveValue("12"); // from live organisation settings
+    expect(screen.getByLabelText(/^Material\*?$/)).toHaveValue("mat-en8");
+    expect(screen.getByLabelText(/Gross \(stock\) weight/)).toHaveValue("2.85"); // pending 9.99 ignored
+    expect(screen.getAllByLabelText(/^Operation$/).map((el) => (el as HTMLInputElement).value)).toEqual([
+      "10 Saw Ø118 EN8 bar to 33.2 mm", "20 Op 1: face, turn OD Ø114, rough bore", "30 Op 2: face to 28 ±0.05, finish bore Ø40 H7 Ra 1.6", "40 Drill 4 × Ø11 on PCD Ø90",
+    ]);
+    // Blank rates show the master value as a placeholder: the server resolves them
+    expect(screen.getAllByLabelText(/Machine ₹\/h/)[1]).toHaveAttribute("placeholder", "Master 650");
+    expect(screen.getByLabelText(/Overhead %/)).toHaveAttribute("placeholder", "Org default 12");
     await user.click(screen.getByRole("button", { name: "Calculate" }));
-    expect(await screen.findByText(/Required: cost per piece of plating \(op 60\)/)).toBeInTheDocument();
-    expect(api.calls.some((c) => c.path === "/calculations/piece-cost")).toBe(false);
-    await user.type(screen.getByLabelText(/Secondary operations/), "12");
-    await user.click(screen.getByRole("button", { name: "Calculate" }));
-    expect(await screen.findByText("₹555.45")).toBeInTheDocument();
-    const call = api.calls.find((c) => c.path === "/calculations/piece-cost")!;
-    expect(call.auth).toBe("Bearer token-1");
-    expect(call.body).toMatchObject({ material_rate_per_kg: "78.00", batch_quantity: 500, secondary_cost_per_piece: "12", overhead_pct: "12" });
-    await user.click(screen.getByRole("button", { name: "Save as estimate v2" }));
-    await waitFor(() => expect(getDb().estimates.filter((e) => e.rfq_id === DEMO_RFQ(1))).toHaveLength(2));
+    expect(await screen.findByText("₹402.35")).toBeInTheDocument();
+    expect(screen.getByText("2.85 kg × (1 + 2% wastage) × ₹78/kg")).toBeInTheDocument();
+    const call = api.calls.find((c) => c.path === `/rfqs/${DEMO_RFQ(1)}/estimates/preview`)!;
+    const body = call.body as { material: Record<string, unknown>; operations: Record<string, unknown>[]; tooling: Record<string, unknown>[]; secondary: Record<string, unknown>[]; overhead_pct: unknown; quantities: number[] };
+    expect(body.material).toMatchObject({ material_id: "mat-en8", gross_weight_kg: "2.85", rate_per_kg: null });
+    expect(body.operations[1]).toMatchObject({ machine_id: M(1), setup_minutes: "45", cycle_minutes: "7.5", machine_rate_per_hour: null });
+    expect(body.tooling).toEqual([{ tool_id: "tool-cnmg", description: null, tool_cost: null, parts_per_tool: null }]);
+    expect(body.secondary[0]).toMatchObject({ process_id: "proc-zn" });
+    expect(body.overhead_pct).toBeNull();
+    expect(body.quantities).toEqual([500]);
+
+    api.on("POST", /\/estimates$/, () => [201, { id: "est-2", rfq_id: DEMO_RFQ(1), version: 1, status: "draft", quantities: [500], inputs: preview.inputs, result: preview.result, engine_version: "estimate/1.0", notes: "", created_by_name: "Vikram Desai", approved_by_name: null, approved_at: null, created_at: "2026-11-29T10:00:00Z" }]);
+    await user.click(screen.getByRole("button", { name: "Save as estimate v1" }));
+    await waitFor(() => expect(api.calls.some((c) => c.method === "POST" && c.path === `/rfqs/${DEMO_RFQ(1)}/estimates`)).toBe(true));
   });
 
-  it("leaves overhead blank when the organisation has no default", async () => {
+  it("shows exactly which inputs the engine is missing", async () => {
     const user = userEvent.setup();
-    const me = meFor("estimator");
-    me.organization!.settings = { ...me.organization!.settings, default_overhead_pct: null };
-    installFakeApi(me);
-    renderApp(`/rfqs/${DEMO_RFQ(1)}?tab=costing`);
-    await user.click(await screen.findByRole("button", { name: "Pre-fill from RFQ data" }));
-    expect(screen.getByLabelText(/Overhead/)).toHaveValue("");
+    const api = costingApi();
+    api.on("POST", /\/estimates\/preview$/, () => [422, { error: { code: "MISSING_INPUTS", message: "Missing cost inputs", details: { missing: ["material.gross_weight_kg", "operations[0].cycle_minutes"] }, request_id: "x" } }]);
+    renderApp(`/rfqs/${DEMO_RFQ(6)}?tab=costing`);
+    await user.click(await screen.findByRole("button", { name: "Calculate" }));
+    expect(await screen.findByText(/The engine needs: Material: gross weight kg, Operation 1: cycle minutes/)).toBeInTheDocument();
+  });
+
+  it("engineers approve saved versions; estimators can't", async () => {
+    const user = userEvent.setup();
+    const saved = { id: "est-1", rfq_id: DEMO_RFQ(6), version: 1, status: "draft", quantities: [500], inputs: preview.inputs, result: preview.result, engine_version: "estimate/1.0", notes: "", created_by_name: "Vikram Desai", approved_by_name: null, approved_at: null, created_at: "2026-11-29T10:00:00Z" };
+    const api = costingApi("engineer");
+    api.on("GET", /\/estimates$/, () => [200, [saved]]);
+    api.on("POST", "/estimates/est-1/approve", () => [200, { ...saved, status: "approved", approved_by_name: "Asha Menon" }]);
+    renderApp(`/rfqs/${DEMO_RFQ(6)}?tab=costing`);
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(api.calls.some((c) => c.path === "/estimates/est-1/approve")).toBe(true));
   });
 });
 

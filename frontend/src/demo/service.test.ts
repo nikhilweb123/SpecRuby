@@ -5,7 +5,7 @@ import { DEMO_RFQ } from "./ids";
 import { evaluateFeasibility } from "./rules";
 import * as svc from "./service";
 import { getDb } from "./store";
-import type { Characteristic } from "./types";
+import type { Characteristic, Machine } from "./types";
 
 beforeEach(resetDemo);
 
@@ -18,11 +18,10 @@ describe("live RFQ mirror and status preconditions", () => {
     expect(getDb().rfqs.filter((r) => r.id === live.id)).toHaveLength(1);
   });
 
-  it("reports missing estimate / approval / sent quotation", () => {
-    expect(svc.statusPrecondition(DEMO_RFQ(3), "costed")).toMatch(/Save a cost estimate/);
-    expect(svc.statusPrecondition(DEMO_RFQ(1), "costed")).toBeNull();
+  it("checks the demo-module precondition for quoting (costed/approved rules are enforced by the API)", () => {
     expect(svc.statusPrecondition(DEMO_RFQ(2), "quoted")).toMatch(/Send a quotation/);
-    expect(svc.statusPrecondition(DEMO_RFQ(3), "in_analysis")).toBeNull();
+    expect(svc.statusPrecondition(DEMO_RFQ(1), "quoted")).toBeNull(); // Q-2026-0041 was sent
+    expect(svc.statusPrecondition(DEMO_RFQ(3), "costed")).toBeNull();
   });
 });
 
@@ -37,28 +36,31 @@ describe("quotations", () => {
     expect((await svc.setQuotationStatus("qt1", "accepted")).status).toBe("accepted");
     await expect(svc.setQuotationStatus("qt1", "rejected")).rejects.toThrow(/Cannot change/);
   });
-
-  it("refuses quotations from unapproved estimates", async () => {
-    const db = getDb();
-    db.estimates.find((e) => e.id === "e2")!.status = "draft";
-    await expect(svc.createQuotation({ rfq_id: DEMO_RFQ(2), estimate_id: "e2", lines: [], tax_pct: "18", subtotal: "0", tax_amount: "0", grand_total: "0", terms: "", valid_until: "2027-01-01" })).rejects.toThrow(/approved estimate/);
-  });
-});
-
-describe("masters", () => {
-  it("blocks deleting a machine used in a plan", async () => {
-    await expect(svc.deleteMachine("m1")).rejects.toThrow(/used in a process plan/);
-  });
 });
 
 describe("process plan approval", () => {
   it("cannot approve a template plan until cycle times are entered", async () => {
-    await svc.generatePlan(DEMO_RFQ(3));
+    await svc.generatePlan(DEMO_RFQ(3), []);
     await expect(svc.approvePlan(DEMO_RFQ(3), "Priya Nair")).rejects.toThrow(/Enter cycle times/);
   });
 });
 
 describe("feasibility and quality rules (with live characteristics)", () => {
+  /** Live demo machines (ids match backend seed-demo and the demo process plans). */
+  const M = (n: number) => `70000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const machine = (n: number, name: string, over: Partial<Machine>): Machine => ({
+    id: M(n), name, machine_type: "", make: "", model: "", max_diameter_mm: null, max_length_mm: null, travel_x_mm: null,
+    travel_y_mm: null, travel_z_mm: null, achievable_tolerance_mm: "0.01", achievable_ra_um: "1.6", operations: [],
+    hourly_rate: "0", is_available: true, ...over,
+  });
+  const MACHINES: Machine[] = [
+    machine(1, "LT-1 CNC Lathe", { max_diameter_mm: 300, max_length_mm: 500, achievable_ra_um: "0.8", operations: ["turning", "facing", "boring", "drilling", "grooving", "threading"] }),
+    machine(2, "LT-2 CNC Bar Lathe", { max_diameter_mm: 65, max_length_mm: 300, operations: ["turning", "facing", "boring", "drilling", "grooving", "threading"] }),
+    machine(3, "VMC-1 Vertical Machining Centre", { travel_x_mm: 850, travel_y_mm: 500, travel_z_mm: 500, operations: ["milling", "drilling", "tapping", "boring"] }),
+    machine(4, "CG-1 Cylindrical Grinder", { max_diameter_mm: 200, max_length_mm: 600, achievable_tolerance_mm: "0.003", achievable_ra_um: "0.2", operations: ["cylindrical_grinding"] }),
+    machine(5, "BS-1 Bandsaw", { max_diameter_mm: 330, achievable_tolerance_mm: "0.5", achievable_ra_um: "25", operations: ["sawing"] }),
+    machine(6, "HMC-1 Horizontal Machining Centre", { achievable_tolerance_mm: "0.008", operations: ["milling", "drilling", "tapping", "boring"], is_available: false }),
+  ];
   const db = () => getDb();
   const planOf = (id: string) => db().processPlans.find((p) => p.rfq_id === id)!.operations;
   /** Engineer-confirmed values, as the live analysis API returns them after review. */
@@ -79,22 +81,22 @@ describe("feasibility and quality rules (with live characteristics)", () => {
   const BUSH = [char(DEMO_RFQ(4), "OD", { nominal_value: "45", fit_code: "r6", upper_tol: "0.050", lower_tol: "0.034" })];
 
   it("flange: feasible with plating outsourced", () => {
-    expect(evaluateFeasibility(DEMO_RFQ(1), planOf(DEMO_RFQ(1)), db().machines, FLANGE, 1).verdict).toBe("feasible_with_outsourcing");
+    expect(evaluateFeasibility(DEMO_RFQ(1), planOf(DEMO_RFQ(1)), MACHINES, FLANGE, 1).verdict).toBe("feasible_with_outsourcing");
   });
 
   it("shaft: k6 journals pass because the grinder is in the plan", () => {
-    const report = evaluateFeasibility(DEMO_RFQ(2), planOf(DEMO_RFQ(2)), db().machines, SHAFT, 1);
+    const report = evaluateFeasibility(DEMO_RFQ(2), planOf(DEMO_RFQ(2)), MACHINES, SHAFT, 1);
     expect(report.items.find((i) => i.operation === "Tightest tolerance")).toMatchObject({ result: "ok", machines: ["CG-1 Cylindrical Grinder"] });
   });
 
   it("bush: r6 (0.016 band) is not achievable on the bar lathe alone", () => {
-    const report = evaluateFeasibility(DEMO_RFQ(4), planOf(DEMO_RFQ(4)), db().machines, BUSH, 1);
+    const report = evaluateFeasibility(DEMO_RFQ(4), planOf(DEMO_RFQ(4)), MACHINES, BUSH, 1);
     expect(report.verdict).toBe("not_feasible");
     expect(report.items.find((i) => i.result === "tolerance")).toBeDefined();
   });
 
   it("an unavailable machine is not counted", () => {
-    const machines = db().machines.map((m) => (m.id === "m4" ? { ...m, is_available: false } : m));
+    const machines = MACHINES.map((m) => (m.id === M(4) ? { ...m, is_available: false } : m));
     const report = evaluateFeasibility(DEMO_RFQ(2), planOf(DEMO_RFQ(2)), machines, SHAFT, 1);
     expect(report.items.find((i) => i.operation.includes("Cylindrical grinding"))?.result).toBe("no_machine");
   });

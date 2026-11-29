@@ -5,9 +5,9 @@
  * demonstrate the UI. Rates are illustrative, not market data. Cost breakdowns and quotation totals were
  * produced by the backend Decimal engines (engines/costing, engines/quotation), not typed by hand.
  */
-import type { DemoDb, PieceCostResult } from "./types";
+import type { DemoDb } from "./types";
 
-export const DEMO_DB_VERSION = 7;
+export const DEMO_DB_VERSION = 8;
 export const DEMO_PASSWORD = "demo123";
 
 function daysAgo(now: Date, days: number, hour = 10): string {
@@ -19,54 +19,6 @@ function daysAgo(now: Date, days: number, hour = 10): string {
 function daysAhead(now: Date, days: number): string {
   return daysAgo(now, -days).slice(0, 10);
 }
-
-const FLANGE_RESULT: PieceCostResult = {
-  lines: [
-    { category: "material", description: "Raw material (rate × gross weight)", amount: "222.30" },
-    { category: "machining", description: "Machining (machine rate × cycle time)", amount: "195.00" },
-    { category: "setup", description: "Setup amortised over batch", amount: "1.95" },
-    { category: "secondary", description: "Secondary operations", amount: "12.00" },
-    { category: "overhead", description: "Overhead 12%", amount: "51.75" },
-    { category: "margin", description: "Margin 15%", amount: "72.45" },
-  ],
-  cost_per_piece: "483.00",
-  price_per_piece: "555.45",
-  batch_quantity: 500,
-  batch_price: "277725.00",
-  engine_version: "piece-cost/0.1",
-};
-
-const SHAFT_RESULT: PieceCostResult = {
-  lines: [
-    { category: "material", description: "Raw material (rate × gross weight)", amount: "403.20" },
-    { category: "machining", description: "Machining (machine rate × cycle time)", amount: "324.00" },
-    { category: "setup", description: "Setup amortised over batch", amount: "1.44" },
-    { category: "secondary", description: "Secondary operations", amount: "85.00" },
-    { category: "overhead", description: "Overhead 12%", amount: "97.64" },
-    { category: "margin", description: "Margin 14%", amount: "127.58" },
-  ],
-  cost_per_piece: "911.28",
-  price_per_piece: "1038.86",
-  batch_quantity: 1000,
-  batch_price: "1038860.00",
-  engine_version: "piece-cost/0.1",
-};
-
-const BUSH_RESULT: PieceCostResult = {
-  lines: [
-    { category: "material", description: "Raw material (rate × gross weight)", amount: "319.20" },
-    { category: "machining", description: "Machining (machine rate × cycle time)", amount: "78.00" },
-    { category: "setup", description: "Setup amortised over batch", amount: "0.33" },
-    { category: "secondary", description: "Secondary operations", amount: "0.00" },
-    { category: "overhead", description: "Overhead 10%", amount: "39.75" },
-    { category: "margin", description: "Margin 15%", amount: "65.59" },
-  ],
-  cost_per_piece: "437.28",
-  price_per_piece: "502.87",
-  batch_quantity: 2000,
-  batch_price: "1005740.00",
-  engine_version: "piece-cost/0.1",
-};
 
 const TERMS =
   "Prices ex-works, packing included. Payment 45 days from invoice. Delivery 4–5 weeks from PO and drawing sign-off. " +
@@ -133,30 +85,16 @@ export function buildSeed(now = new Date()): DemoDb {
     characteristics: [], // live now: produced by the backend analysis pipeline (seed-demo runs it)
     findings: [], // live now: produced by the backend analysis pipeline (seed-demo runs it)
     analysisRuns: [], // live now: produced by the backend analysis pipeline (seed-demo runs it)
-    machines: [
-      { id: "m1", name: "LT-1 CNC Lathe", machine_type: "CNC turning centre", make: "Demo Machine Tools", model: "TC-300", max_diameter_mm: 300, max_length_mm: 500, travel_x_mm: null, travel_y_mm: null, travel_z_mm: null, achievable_tolerance_mm: "0.01", achievable_ra_um: "0.8", operations: ["turning", "facing", "boring", "drilling", "grooving", "threading"], hourly_rate: "650.00", is_available: true },
-      { id: "m2", name: "LT-2 CNC Bar Lathe", machine_type: "CNC turning centre", make: "Demo Machine Tools", model: "TC-65B", max_diameter_mm: 65, max_length_mm: 300, travel_x_mm: null, travel_y_mm: null, travel_z_mm: null, achievable_tolerance_mm: "0.01", achievable_ra_um: "1.6", operations: ["turning", "facing", "boring", "drilling", "grooving", "threading"], hourly_rate: "550.00", is_available: true },
-      { id: "m3", name: "VMC-1 Vertical Machining Centre", machine_type: "Vertical machining centre", make: "Demo Machine Tools", model: "VM-850", max_diameter_mm: null, max_length_mm: null, travel_x_mm: 850, travel_y_mm: 500, travel_z_mm: 500, achievable_tolerance_mm: "0.01", achievable_ra_um: "1.6", operations: ["milling", "drilling", "tapping", "boring"], hourly_rate: "900.00", is_available: true },
-      { id: "m4", name: "CG-1 Cylindrical Grinder", machine_type: "Cylindrical grinder", make: "Demo Grinding Co", model: "CG-600", max_diameter_mm: 200, max_length_mm: 600, travel_x_mm: null, travel_y_mm: null, travel_z_mm: null, achievable_tolerance_mm: "0.003", achievable_ra_um: "0.2", operations: ["cylindrical_grinding"], hourly_rate: "800.00", is_available: true },
-      { id: "m5", name: "BS-1 Bandsaw", machine_type: "Bandsaw", make: "Demo Saws", model: "BS-330", max_diameter_mm: 330, max_length_mm: null, travel_x_mm: null, travel_y_mm: null, travel_z_mm: null, achievable_tolerance_mm: "0.5", achievable_ra_um: "25", operations: ["sawing"], hourly_rate: "250.00", is_available: true },
-      { id: "m6", name: "HMC-1 Horizontal Machining Centre", machine_type: "Horizontal machining centre", make: "Demo Machine Tools", model: "HM-630", max_diameter_mm: null, max_length_mm: null, travel_x_mm: 630, travel_y_mm: 630, travel_z_mm: 600, achievable_tolerance_mm: "0.008", achievable_ra_um: "1.6", operations: ["milling", "drilling", "tapping", "boring"], hourly_rate: "1200.00", is_available: false },
-    ],
-    materials: [
-      { id: "mt1", grade: "EN8 (080M40)", standard: "BS 970", category: "Carbon steel", density_kg_m3: 7850, form: "bar", rate_per_kg: "78.00", scrap_rate_per_kg: "28.00", effective_from: ago(40).slice(0, 10) },
-      { id: "mt2", grade: "20MnCr5", standard: "EN 10084", category: "Case-hardening steel", density_kg_m3: 7850, form: "bar", rate_per_kg: "96.00", scrap_rate_per_kg: "28.00", effective_from: ago(40).slice(0, 10) },
-      { id: "mt3", grade: "CuSn12", standard: "EN 1982", category: "Bronze", density_kg_m3: 8800, form: "tube", rate_per_kg: "760.00", scrap_rate_per_kg: "480.00", effective_from: ago(40).slice(0, 10) },
-      { id: "mt4", grade: "AL 6061-T6", standard: "ASTM B221", category: "Aluminium", density_kg_m3: 2700, form: "plate", rate_per_kg: "310.00", scrap_rate_per_kg: "140.00", effective_from: ago(40).slice(0, 10) },
-      { id: "mt5", grade: "EN AW-6082-T6", standard: "EN 573", category: "Aluminium", density_kg_m3: 2700, form: "plate", rate_per_kg: "295.00", scrap_rate_per_kg: "140.00", effective_from: ago(40).slice(0, 10) },
-      { id: "mt6", grade: "SS 304", standard: "ASTM A276", category: "Stainless steel", density_kg_m3: 8000, form: "bar", rate_per_kg: "245.00", scrap_rate_per_kg: "90.00", effective_from: ago(40).slice(0, 10) },
-    ],
+    machines: [], // live now (backend seed-demo creates the demo masters and approved estimates)
+    materials: [], // live now (backend seed-demo creates the demo masters and approved estimates)
     processPlans: [
       {
         rfq_id: "20000000-0000-4000-8000-000000000001", version: 1, status: "approved", approved_by: "Priya Nair", approved_at: ago(14),
         operations: [
-          { id: "op1", sequence: 10, operation_type: "sawing", description: "Saw Ø118 EN8 bar to 33.2 mm", machine_id: "m5", setup_time_min: 10, cycle_time_min: 1.5, tools: ["Bimetal bandsaw blade 27 mm"], gauges: ["Steel rule"], is_outsourced: false },
-          { id: "op2", sequence: 20, operation_type: "turning", description: "Op 1: face, turn OD Ø114, rough bore", machine_id: "m1", setup_time_min: 45, cycle_time_min: 7.5, tools: ["CNMG 120408 insert", "Boring bar S16R"], gauges: ["Vernier caliper 0–150"], is_outsourced: false },
-          { id: "op3", sequence: 30, operation_type: "boring", description: "Op 2: face to 28 ±0.05, finish bore Ø40 H7 Ra 1.6", machine_id: "m1", setup_time_min: 30, cycle_time_min: 5.5, tools: ["VBMT 160404 finishing insert", "Boring bar S16R"], gauges: ["Ø40 H7 plug gauge (GO/NO-GO)", "Micrometer 25–50"], is_outsourced: false },
-          { id: "op4", sequence: 40, operation_type: "drilling", description: "Drill 4 × Ø11 on PCD Ø90", machine_id: "m3", setup_time_min: 5, cycle_time_min: 2.5, tools: ["Ø11 HSS-Co drill", "Centre drill A3.15"], gauges: ["PCD check fixture"], is_outsourced: false },
+          { id: "op1", sequence: 10, operation_type: "sawing", description: "Saw Ø118 EN8 bar to 33.2 mm", machine_id: "70000000-0000-4000-8000-000000000005", setup_time_min: 10, cycle_time_min: 1.5, tools: ["Bimetal bandsaw blade 27 mm"], gauges: ["Steel rule"], is_outsourced: false },
+          { id: "op2", sequence: 20, operation_type: "turning", description: "Op 1: face, turn OD Ø114, rough bore", machine_id: "70000000-0000-4000-8000-000000000001", setup_time_min: 45, cycle_time_min: 7.5, tools: ["CNMG 120408 insert", "Boring bar S16R"], gauges: ["Vernier caliper 0–150"], is_outsourced: false },
+          { id: "op3", sequence: 30, operation_type: "boring", description: "Op 2: face to 28 ±0.05, finish bore Ø40 H7 Ra 1.6", machine_id: "70000000-0000-4000-8000-000000000001", setup_time_min: 30, cycle_time_min: 5.5, tools: ["VBMT 160404 finishing insert", "Boring bar S16R"], gauges: ["Ø40 H7 plug gauge (GO/NO-GO)", "Micrometer 25–50"], is_outsourced: false },
+          { id: "op4", sequence: 40, operation_type: "drilling", description: "Drill 4 × Ø11 on PCD Ø90", machine_id: "70000000-0000-4000-8000-000000000003", setup_time_min: 5, cycle_time_min: 2.5, tools: ["Ø11 HSS-Co drill", "Centre drill A3.15"], gauges: ["PCD check fixture"], is_outsourced: false },
           { id: "op5", sequence: 50, operation_type: "deburring", description: "Deburr, break edges 0.5 × 45°", machine_id: null, setup_time_min: 0, cycle_time_min: 1, tools: ["Deburring tool"], gauges: [], is_outsourced: false },
           { id: "op6", sequence: 60, operation_type: "plating", description: "Zinc plating 8–12 µm + yellow passivation (vendor)", machine_id: null, setup_time_min: 0, cycle_time_min: 0, tools: [], gauges: ["Coating thickness gauge"], is_outsourced: true },
           { id: "op7", sequence: 70, operation_type: "inspection", description: "Final inspection and packing", machine_id: null, setup_time_min: 0, cycle_time_min: 0, tools: [], gauges: [], is_outsourced: false },
@@ -165,18 +103,18 @@ export function buildSeed(now = new Date()): DemoDb {
       {
         rfq_id: "20000000-0000-4000-8000-000000000002", version: 1, status: "approved", approved_by: "Priya Nair", approved_at: ago(5),
         operations: [
-          { id: "op20", sequence: 10, operation_type: "turning", description: "Rough and semi-finish turn forged preform", machine_id: "m1", setup_time_min: 60, cycle_time_min: 14, tools: ["CNMG 120408 insert", "Grooving insert 3 mm"], gauges: ["Vernier caliper 0–300"], is_outsourced: false },
-          { id: "op21", sequence: 20, operation_type: "milling", description: "Mill keyway 10 × 5", machine_id: "m3", setup_time_min: 30, cycle_time_min: 4, tools: ["Ø10 carbide end mill"], gauges: ["Keyway width gauge 10 P9"], is_outsourced: false },
+          { id: "op20", sequence: 10, operation_type: "turning", description: "Rough and semi-finish turn forged preform", machine_id: "70000000-0000-4000-8000-000000000001", setup_time_min: 60, cycle_time_min: 14, tools: ["CNMG 120408 insert", "Grooving insert 3 mm"], gauges: ["Vernier caliper 0–300"], is_outsourced: false },
+          { id: "op21", sequence: 20, operation_type: "milling", description: "Mill keyway 10 × 5", machine_id: "70000000-0000-4000-8000-000000000003", setup_time_min: 30, cycle_time_min: 4, tools: ["Ø10 carbide end mill"], gauges: ["Keyway width gauge 10 P9"], is_outsourced: false },
           { id: "op22", sequence: 30, operation_type: "heat_treatment", description: "Case carburise 0.8–1.2 mm, harden & temper 58–62 HRC (vendor)", machine_id: null, setup_time_min: 0, cycle_time_min: 0, tools: [], gauges: ["Hardness tester (HRC)"], is_outsourced: true },
-          { id: "op23", sequence: 40, operation_type: "cylindrical_grinding", description: "Grind bearing journals Ø35 k6, Ra 0.4", machine_id: "m4", setup_time_min: 30, cycle_time_min: 9, tools: ["Grinding wheel A60"], gauges: ["Ø35 k6 snap gauge", "Surface roughness tester"], is_outsourced: false },
+          { id: "op23", sequence: 40, operation_type: "cylindrical_grinding", description: "Grind bearing journals Ø35 k6, Ra 0.4", machine_id: "70000000-0000-4000-8000-000000000004", setup_time_min: 30, cycle_time_min: 9, tools: ["Grinding wheel A60"], gauges: ["Ø35 k6 snap gauge", "Surface roughness tester"], is_outsourced: false },
           { id: "op24", sequence: 50, operation_type: "inspection", description: "Final inspection, PPAP sample", machine_id: null, setup_time_min: 0, cycle_time_min: 0, tools: [], gauges: [], is_outsourced: false },
         ],
       },
       {
         rfq_id: "20000000-0000-4000-8000-000000000004", version: 1, status: "approved", approved_by: "Priya Nair", approved_at: ago(15),
         operations: [
-          { id: "op40", sequence: 10, operation_type: "turning", description: "Turn OD Ø45 r6, face to length", machine_id: "m2", setup_time_min: 40, cycle_time_min: 4, tools: ["DCMT 11T304 insert"], gauges: ["Ø45 r6 snap gauge"], is_outsourced: false },
-          { id: "op41", sequence: 20, operation_type: "boring", description: "Bore Ø35 H7, chamfers", machine_id: "m2", setup_time_min: 20, cycle_time_min: 3.2, tools: ["Boring bar S12M"], gauges: ["Ø35 H7 plug gauge (GO/NO-GO)"], is_outsourced: false },
+          { id: "op40", sequence: 10, operation_type: "turning", description: "Turn OD Ø45 r6, face to length", machine_id: "70000000-0000-4000-8000-000000000002", setup_time_min: 40, cycle_time_min: 4, tools: ["DCMT 11T304 insert"], gauges: ["Ø45 r6 snap gauge"], is_outsourced: false },
+          { id: "op41", sequence: 20, operation_type: "boring", description: "Bore Ø35 H7, chamfers", machine_id: "70000000-0000-4000-8000-000000000002", setup_time_min: 20, cycle_time_min: 3.2, tools: ["Boring bar S12M"], gauges: ["Ø35 H7 plug gauge (GO/NO-GO)"], is_outsourced: false },
           { id: "op42", sequence: 30, operation_type: "inspection", description: "Final inspection", machine_id: null, setup_time_min: 0, cycle_time_min: 0, tools: [], gauges: [], is_outsourced: false },
         ],
       },
@@ -211,38 +149,19 @@ export function buildSeed(now = new Date()): DemoDb {
         ],
       },
     ],
-    estimates: [
-      {
-        id: "e1", rfq_id: "20000000-0000-4000-8000-000000000001", version: 1, status: "approved", created_by: "Vikram Desai", created_at: ago(13), approved_by: "Priya Nair",
-        inputs: { material_rate_per_kg: "78", gross_weight_kg: "2.85", machine_rate_per_hour: "650", cycle_time_hours: "0.30", setup_time_hours: "1.5", batch_quantity: 500, secondary_cost_per_piece: "12", overhead_pct: "12", margin_pct: "15" },
-        input_sources: { material_rate_per_kg: "Material master · EN8 bar (demo rate)", gross_weight_kg: "Calculated · bar stock Ø118 × 33.2", machine_rate_per_hour: "Machine master · LT-1 CNC Lathe", cycle_time_hours: "Process plan v1 · Σ cycle times (18 min)", setup_time_hours: "Process plan v1 · Σ setup times (90 min)", batch_quantity: "RFQ quantity", secondary_cost_per_piece: "Zinc plating · vendor quote (demo)", overhead_pct: "Cost settings (demo)", margin_pct: "Cost settings (demo)" },
-        result: FLANGE_RESULT,
-      },
-      {
-        id: "e2", rfq_id: "20000000-0000-4000-8000-000000000002", version: 1, status: "approved", created_by: "Vikram Desai", created_at: ago(4), approved_by: "Priya Nair",
-        inputs: { material_rate_per_kg: "96", gross_weight_kg: "4.2", machine_rate_per_hour: "720", cycle_time_hours: "0.45", setup_time_hours: "2", batch_quantity: 1000, secondary_cost_per_piece: "85", overhead_pct: "12", margin_pct: "14" },
-        input_sources: { material_rate_per_kg: "Material master · 20MnCr5 bar (demo rate)", gross_weight_kg: "Drawing note 5 · forged preform (confirmed)", machine_rate_per_hour: "Blended rate LT-1 / VMC-1 / CG-1 (entered)", cycle_time_hours: "Process plan v1 · Σ cycle times (27 min)", setup_time_hours: "Process plan v1 · Σ setup times (120 min)", batch_quantity: "RFQ quantity (first break)", secondary_cost_per_piece: "Carburising · vendor quote (demo)", overhead_pct: "Cost settings (demo)", margin_pct: "Entered by estimator" },
-        result: SHAFT_RESULT,
-      },
-      {
-        id: "e3", rfq_id: "20000000-0000-4000-8000-000000000004", version: 1, status: "approved", created_by: "Vikram Desai", created_at: ago(15), approved_by: "Priya Nair",
-        inputs: { material_rate_per_kg: "760", gross_weight_kg: "0.42", machine_rate_per_hour: "650", cycle_time_hours: "0.12", setup_time_hours: "1", batch_quantity: 2000, secondary_cost_per_piece: "0", overhead_pct: "10", margin_pct: "15" },
-        input_sources: { material_rate_per_kg: "Material master · CuSn12 tube (demo rate)", gross_weight_kg: "Calculated · tube Ø48/Ø31 × 43", machine_rate_per_hour: "Entered (LT-2 at LT-1 rate)", cycle_time_hours: "Process plan v1 · Σ cycle times (7.2 min)", setup_time_hours: "Process plan v1 · Σ setup times (60 min)", batch_quantity: "RFQ quantity", secondary_cost_per_piece: "None", overhead_pct: "Entered by estimator", margin_pct: "Cost settings (demo)" },
-        result: BUSH_RESULT,
-      },
-    ],
+    estimates: [], // live now (backend seed-demo creates the demo masters and approved estimates)
     quotations: [
       {
-        id: "qt1", quote_number: "Q-2026-0041", revision: 0, rfq_id: "20000000-0000-4000-8000-000000000001", customer_id: "10000000-0000-4000-8000-000000000001", estimate_id: "e1", status: "sent",
+        id: "qt1", quote_number: "Q-2026-0041", revision: 0, rfq_id: "20000000-0000-4000-8000-000000000001", customer_id: "10000000-0000-4000-8000-000000000001", estimate_id: "74000000-0000-4000-8000-000000000001", status: "sent",
         valid_until: daysAhead(now, 18), terms: TERMS, tax_pct: "18",
-        lines: [{ description: "Coupling flange FL-2290 Rev C, EN8, zinc plated", quantity: 500, unit_price: "555.45", line_total: "277725.00" }],
-        subtotal: "277725.00", tax_amount: "49990.50", grand_total: "327715.50", created_at: ago(12), sent_at: ago(12),
+        lines: [{ description: "Coupling flange FL-2290 Rev C, EN8, zinc plated", quantity: 500, unit_price: "588.32", line_total: "294160.00" }],
+        subtotal: "294160.00", tax_amount: "52948.80", grand_total: "347108.80", created_at: ago(12), sent_at: ago(12),
       },
       {
-        id: "qt2", quote_number: "Q-2026-0038", revision: 0, rfq_id: "20000000-0000-4000-8000-000000000004", customer_id: "10000000-0000-4000-8000-000000000003", estimate_id: "e3", status: "accepted",
+        id: "qt2", quote_number: "Q-2026-0038", revision: 0, rfq_id: "20000000-0000-4000-8000-000000000004", customer_id: "10000000-0000-4000-8000-000000000003", estimate_id: "74000000-0000-4000-8000-000000000004", status: "accepted",
         valid_until: daysAhead(now, -1), terms: TERMS, tax_pct: "18",
-        lines: [{ description: "Pivot bush BU-77 Rev D, CuSn12", quantity: 2000, unit_price: "502.87", line_total: "1005740.00" }],
-        subtotal: "1005740.00", tax_amount: "181033.20", grand_total: "1186773.20", created_at: ago(14), sent_at: ago(14),
+        lines: [{ description: "Pivot bush BU-77 Rev D, CuSn12", quantity: 2000, unit_price: "408.10", line_total: "816200.00" }],
+        subtotal: "816200.00", tax_amount: "146916.00", grand_total: "963116.00", created_at: ago(14), sent_at: ago(14),
       },
     ],
     audit: [

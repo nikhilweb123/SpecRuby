@@ -9,8 +9,9 @@ import { Button } from "../../components/ui/Button";
 import { Card, CardBody, CardHeader } from "../../components/ui/Card";
 import { Field, Input, Textarea } from "../../components/ui/Form";
 import { Alert, EmptyState, ErrorState, Spinner } from "../../components/ui/States";
-import { createQuotation, listEstimates, listQuotations } from "../../demo/service";
+import { createQuotation, listQuotations } from "../../demo/service";
 import type { Rfq } from "../../demo/types";
+import { estimateApi } from "../../lib/backend";
 import { type QuoteTotals, calculateQuoteTotals } from "../../lib/calculations";
 import { formatDate, formatMoney } from "../../lib/format";
 import { useAppMutation } from "../../lib/mutation";
@@ -26,7 +27,7 @@ export function QuotationTab({ rfq }: { rfq: Rfq }) {
   const { can } = useAuth();
   const navigate = useNavigate();
   const quotes = useQuery({ queryKey: ["quotations"], queryFn: listQuotations });
-  const estimates = useQuery({ queryKey: ["estimates", rfq.id], queryFn: () => listEstimates(rfq.id) });
+  const estimates = useQuery({ queryKey: ["estimates", rfq.id], queryFn: () => estimateApi.list(rfq.id) });
   const customers = useCustomers();
   const approved = estimates.data?.find((e) => e.status === "approved");
   const org = useOrganization();
@@ -41,7 +42,7 @@ export function QuotationTab({ rfq }: { rfq: Rfq }) {
 
   useEffect(() => {
     if (!approved) return;
-    setLines([{ description: `${rfq.part_name} ${rfq.part_number} Rev ${rfq.part_revision}`, quantity: String(approved.inputs.batch_quantity), unit_price: approved.result.price_per_piece }]);
+    setLines(approved.result.results.map((r) => ({ description: `${rfq.part_name} ${rfq.part_number} Rev ${rfq.part_revision}`, quantity: String(r.quantity), unit_price: r.price_per_piece })));
     setTaxPct(org.settings.gst_pct ?? "");
     setTerms(org.settings.quote_terms);
     const d = new Date();
@@ -121,7 +122,7 @@ export function QuotationTab({ rfq }: { rfq: Rfq }) {
             ) : (
               <div className="space-y-4">
                 <p className="text-sm text-slate-600">
-                  Based on estimate v{approved.version}: {formatMoney(approved.result.price_per_piece)} per piece, approved by {approved.approved_by}.
+                  Based on estimate v{approved.version} (approved by {approved.approved_by_name}): {approved.result.results.map((r) => `${formatMoney(r.price_per_piece)}/pc at ${r.quantity.toLocaleString("en-IN")}`).join(" · ")}.
                 </p>
                 <div className="space-y-3">
                   {lines.map((l, i) => (

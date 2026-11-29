@@ -16,13 +16,13 @@ import {
   generatePlan,
   generateQualityPlan,
   getPlanning,
-  listMachines,
   savePlanOperations,
   saveQualityItem,
 } from "../../demo/service";
 import { newId } from "../../demo/store";
 import type { Operation, QualityItem, Rfq } from "../../demo/types";
 import { analysisApi } from "../../lib/backend";
+import { useRuleMachines } from "../../lib/queries";
 import { formatDateTime, humanize } from "../../lib/format";
 import { useAppMutation } from "../../lib/mutation";
 
@@ -31,7 +31,7 @@ type OpForm = { sequence: string; operation_type: string; description: string; m
 const splitList = (s: string) => s.split(/[;\n]/).map((x) => x.trim()).filter(Boolean);
 
 function OperationModal({ open, onClose, op, nextSequence, onSave }: { open: boolean; onClose: () => void; op: Operation | null; nextSequence: number; onSave: (op: Operation) => void }) {
-  const machines = useQuery({ queryKey: ["machines"], queryFn: listMachines });
+  const machines = useRuleMachines();
   const [form, setForm] = useState<OpForm | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -164,12 +164,12 @@ export function PlanningTab({ rfq }: { rfq: Rfq }) {
   const { can } = useAuth();
   const user = useUser();
   const planning = useQuery({ queryKey: ["planning", rfq.id], queryFn: () => getPlanning(rfq.id) });
-  const machines = useQuery({ queryKey: ["machines"], queryFn: listMachines });
+  const machines = useRuleMachines();
   const [opModal, setOpModal] = useState<{ open: boolean; op: Operation | null }>({ open: false, op: null });
   const [toDelete, setToDelete] = useState<Operation | null>(null);
   const [qModal, setQModal] = useState<{ open: boolean; item: QualityItem | null }>({ open: false, item: null });
 
-  const generate = useAppMutation(() => generatePlan(rfq.id), { success: "Template plan created. Enter setup and cycle times for each operation." });
+  const generate = useAppMutation(() => generatePlan(rfq.id, machines.data ?? []), { success: "Template plan created. Enter setup and cycle times for each operation." });
   const saveOps = useAppMutation((ops: Operation[]) => savePlanOperations(rfq.id, ops), { success: (p) => `Plan v${p.version} saved` });
   const approve = useAppMutation(() => approvePlan(rfq.id, user.full_name), { success: "Process plan approved" });
   const genQuality = useAppMutation(async () => generateQualityPlan(rfq.id, (await analysisApi.get(rfq.id)).characteristics), { success: (rows) => `${rows.length} inspection rows generated from confirmed characteristics` });

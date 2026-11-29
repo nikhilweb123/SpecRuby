@@ -95,17 +95,26 @@ test("tour every screen without errors or overflow", async ({ page }, info) => {
     await expect(confirmMaterial).toHaveCount(0);
   }
 
-  // Real calculation against the backend engine
+  // Real calculation: rebuild the seeded flange estimate through the editor. Rates come from the live masters
+  // (resolved server-side), so the result must equal the engineer-approved v1 exactly.
   await page.getByRole("tab", { name: "Costing" }).click();
   await page.getByRole("button", { name: "Pre-fill from RFQ data" }).click();
-  // Drawing values are pending review, so pre-fill leaves gross weight blank; the estimator enters it (stock Ø118 × 33.2)
-  await page.getByLabel(/Gross weight/).fill("2.85");
-  await page.getByLabel(/Secondary operations/).fill("12"); // outsourced plating, per vendor quote
+  await page.getByLabel(/Gross \(stock\) weight/).fill("2.85");
+  await page.getByLabel(/Finished \(net\) weight/).fill("1.10");
+  await page.getByLabel("Weight kg").first().fill("1.10"); // zinc plating is charged per kg of finished part
+  await page.getByRole("button", { name: "Add operation" }).click();
+  await page.getByLabel(/^Operation$/).last().fill("50 Deburr");
+  await page.getByLabel(/Setup min/).last().fill("0");
+  await page.getByLabel(/Cycle min\/pc/).last().fill("1");
+  await page.getByLabel(/Machine ₹\/h/).last().fill("0");
+  await page.getByLabel(/Operator ₹\/h/).last().fill("150");
+  await page.getByRole("button", { name: "Add secondary operation" }).click();
+  await page.getByLabel(/^Process$/).last().selectOption({ label: "Packing (VCI bag + carton)" });
   await page.getByRole("button", { name: "Calculate" }).click();
   const result = page.locator("section", { has: page.getByRole("heading", { name: "Result" }) });
-  await expect(result.getByText("Calculated by backend engine piece-cost/0.1")).toBeVisible();
-  // Same inputs as approved estimate v1 → the backend engine must reproduce ₹555.45 exactly
-  await expect(result.getByText("₹555.45")).toBeVisible();
+  await expect(result.getByText("Price per piece")).toBeVisible();
+  await expect(result.getByText("₹588.32")).toBeVisible(); // = approved estimate v1 (seed-demo)
+  await expect(page.getByText("Version 1").first()).toBeVisible();
   await shot(page, "18-costing-result", p);
 
   // Live documents: upload a real PDF to a draft RFQ, see it listed, download identical bytes

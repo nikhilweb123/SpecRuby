@@ -74,7 +74,10 @@ Status: Approved. **Implemented:** Auth, Organization & users, Invitations, Subs
 - GET `/rfqs/{id}/findings/clarification-sheet?format=pdf|xlsx`
 
 ### Master data `/machines`, `/materials`, `/secondary-processes`, `/tools`, `/gauges`, `/cost-settings` (A write, all read)
-- CRUD for each; rate sub-resources: `GET/POST /machines/{id}/rates`, `/materials/{id}/rates`, `/secondary-processes/{id}/rates` (new version, never edit history)
+- **Implemented (Phase 7):** `/machines`, `/materials`, `/secondary-processes`, `/tools`: GET list, POST, PUT `/{id}`, DELETE `/{id}` (soft; `masters:write`). Each item carries its `current_rate` (latest `effective_from` ≤ today).
+- Rate history: `GET/POST /machines/{id}/rates`, `/materials/{id}/rates`, `/secondary-processes/{id}/rates`. Rates are effective-dated and never edited; a second rate on the same date is 409 `RATE_DATE_TAKEN`. Future dates are allowed (scheduled). Organisation defaults (`default_rejection_pct`, `default_wastage_pct`, `default_overhead_pct`, `default_margin_pct`) live in organisation settings instead of `/cost-settings`.
+- Not yet: `/gauges`, `/cost-settings`, import/export, `/machine-types`, `/operation-types`.
+- Planned:
 - POST `/{resource}/import` (xlsx) → 202 job · GET `/{resource}/export`
 - GET `/machine-types`, `/operation-types` (global reference lists)
 
@@ -93,7 +96,8 @@ Status: Approved. **Implemented:** Auth, Organization & users, Invitations, Subs
 ### Quality `/rfqs/{id}/quality-plans`
 - POST `/rfqs/{id}/quality-plans/generate` · GET/PATCH · items CRUD · POST `/quality-plans/{qid}/approve` (E) · export pdf/xlsx
 
-### Costing `/rfqs/{id}/estimates`
+### Costing `/rfqs/{id}/estimates` (implemented in Phase 7, except `/benchmark`)
+Request lines may reference masters (`material_id`, `machine_id`, `tool_id`, `process_id`). A blank rate takes the master's rate in force today; a typed value is an override and is recorded as such. Blank percentages take the organisation defaults. The response `inputs` holds the resolved values, `sources` (where each came from) and `rate_ids`, so a saved version never changes when rates change later. Missing values → 422 `MISSING_INPUTS` with `details.missing` (nothing becomes 0); impossible ones → 422 `INVALID_INPUTS`. Saving on a won/lost/cancelled RFQ → 409.
 - POST `/rfqs/{id}/estimates/preview` (no save; returns full breakdown or list of missing inputs)
 - POST `/rfqs/{id}/estimates` create version · GET `/rfqs/{id}/estimates` (history)
 - GET `/estimates/{eid}` (lines + totals per quantity + input snapshot)
@@ -137,11 +141,10 @@ Status: Approved. **Implemented:** Auth, Organization & users, Invitations, Subs
 ### Calculations `/calculations` (implemented; stateless, persist nothing)
 | Method | Path | Purpose |
 |---|---|---|
-| POST | /calculations/piece-cost | Decimal piece-cost breakdown. 422 `MISSING_INPUTS` lists every missing field (nothing assumed) |
 | POST | /calculations/assembly-cost | BOM roll-up, ≤ 50 lines. 422 `MISSING_CHILD_COSTS` names parts without a cost |
 | POST | /calculations/quotation-totals | Line totals, subtotal, GST and grand total (half-up to paise) |
 
-Amounts are returned as decimal **strings**. Phase 4 puts these behind authentication.
+Piece cost moved to `/rfqs/{id}/estimates/preview` in Phase 7. Amounts are returned as decimal **strings**. Phase 4 puts these behind authentication.
 
 ### System
 - GET `/health` (liveness) · GET `/health/ready` (DB, Redis, storage checks)

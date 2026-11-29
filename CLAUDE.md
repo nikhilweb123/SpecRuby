@@ -35,7 +35,8 @@ captured in `docs/REQUIREMENTS.md`. Approved design: `docs/ARCHITECTURE.md`, `do
   Review: confirm, correct (new row supersedes; the original is kept), reject, manual entry; findings are resolved
   or waived with a note. Costing, feasibility and quality read only confirmed or entered values from the API.
   STEP geometry is NOT analysed yet (no OCP), and the LLM step is not implemented (off by default anyway).
-- Next: Phase 7 (masters + cost estimation persisted server-side), then Phases 8+. Replace `demo/service.ts` modules one at
+- Phase 7 is done (2026-11-29): masters and costing are live. Migration 0005 (machines, materials, secondary_processes, cutting_tools, their effective-dated `*_rates`, cost_estimates). Engine `engines/costing/estimate.py` (`ENGINE_VERSION estimate/1.0`; every line rounded half-up to 0.01 and totals are sums of rounded lines; scrap credit only when net weight is given). `modules/costing/service.py` `resolve()` fills blank rates from the master rate in force today, records overrides, takes blank percentages from organisation settings, and snapshots sources and rate ids into the estimate. Approve (`engineering:approve`) supersedes the previous approved version. RFQ status `costed` needs an estimate and `approved` an approved estimate (409 `PRECONDITION`). `/calculations/piece-cost` was removed. `seed-demo` seeds masters (ids 70…/71…/72…/73…) and approved estimates through the real service. Not built: Excel import, gauges, benchmark comparison.
+- Next: Phase 8 (feasibility engine server-side), then Phases 9+. Replace `demo/service.ts` modules one at
   a time and keep the screen behaviour.
 - Open questions (REQUIREMENTS.md §5) are unanswered, so the documented defaults apply: INR + configurable GST,
   demo-labelled benchmark data, LLM off by default (Claude adapter first), DXF but not DWG, manual plan/credit
@@ -81,8 +82,8 @@ captured in `docs/REQUIREMENTS.md`. Approved design: `docs/ARCHITECTURE.md`, `do
 - Demo layer (modules without a backend yet): `src/demo/service.ts`. Live RFQs are mirrored into it with `syncRfq`
   (RfqDetailPage). It never changes RFQ status; screens call `rfqApi.changeStatus`, with `statusPrecondition` checking
   demo-module preconditions first. Seed ids match `backend/app/cli.py` (`src/demo/ids.ts`). Bump `DEMO_DB_VERSION` when
-  the seed's shape changes. Seeded estimate and quote numbers come from the Python engines. `rules.ts` holds the
-  feasibility, plan-template and quality rules (they move to `backend/engines` in Phases 8 and 9).
+  the seed's shape changes. Seeded quote prices equal the approved estimates that `seed-demo` creates through the Python engine. Machines come from the live API (`useRuleMachines`
+  in `lib/queries.ts`). `rules.ts` holds the feasibility, plan-template and quality rules (they move to `backend/engines` in Phases 8 and 9).
 - UI rules: no dead controls (hide what a role can't do), every list has empty/loading/error states, scroll
   containers are `relative overflow-x-auto`, and Cards are `min-w-0` (both prevent page-level horizontal overflow).
   A blank required input never becomes 0. For example, secondary cost is required when the plan has outsourced ops.

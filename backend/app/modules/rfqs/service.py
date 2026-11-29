@@ -214,6 +214,7 @@ def change_status(db: Session, ctx: AuthContext, rfq_id: uuid.UUID, to_status: s
     if to_status not in STATUS_TRANSITIONS[rfq.status]:
         allowed = ", ".join(STATUS_TRANSITIONS[rfq.status]) or "none"
         raise InvalidTransitionError(f"Cannot move from {rfq.status} to {to_status} (allowed: {allowed})")
+    _check_status_preconditions(db, ctx, rfq, to_status)
     from_status = rfq.status
     sequence = (
         db.scalar(select(func.count()).select_from(RfqStatusHistory).where(RfqStatusHistory.rfq_id == rfq.id)) or 0
@@ -241,6 +242,17 @@ def change_status(db: Session, ctx: AuthContext, rfq_id: uuid.UUID, to_status: s
         detail=f"Status {from_status} → {to_status}" + (f": {comment}" if comment else ""),
     )
     return rfq
+
+
+def _check_status_preconditions(db: Session, ctx: AuthContext, rfq: Rfq, to_status: str) -> None:
+    """Server-side workflow rules that depend on other modules' data."""
+    from app.modules.costing.models import CostEstimate  # local import: avoid a module cycle
+
+    estimates = select(CostEstimate.id).where(CostEstimate.rfq_id == rfq.id, CostEstimate.organization_id == ctx.org_id)
+    if to_status == "costed" and db.scalar(estimates.limit(1)) is None:
+        raise InvalidTransitionError("Save a cost estimate before marking the RFQ as costed", code="PRECONDITION")
+    if to_status == "approved" and db.scalar(estimates.where(CostEstimate.status == "approved").limit(1)) is None:
+        raise InvalidTransitionError("An engineer must approve an estimate first", code="PRECONDITION")
 
 
 def status_history(db: Session, ctx: AuthContext, rfq_id: uuid.UUID) -> list[StatusHistoryOut]:
