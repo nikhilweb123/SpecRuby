@@ -333,13 +333,8 @@ export interface DemoDb {
   analysisRuns: AnalysisRun[];
   machines: Machine[];
   materials: Material[];
-  processPlans: ProcessPlan[];
-  qualityItems: QualityItem[];
-  feasibility: FeasibilityReport[];
   estimates: Estimate[];
   quotations: Quotation[];
   audit: AuditEntry[];
-  /** Cutting tools and gauges the shop already owns; anything else in a plan is a missing resource. */
-  inventory: string[];
   sequences: { rfq: number; quote: number };
 }

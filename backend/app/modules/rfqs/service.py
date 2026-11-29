@@ -251,8 +251,33 @@ def _check_status_preconditions(db: Session, ctx: AuthContext, rfq: Rfq, to_stat
     estimates = select(CostEstimate.id).where(CostEstimate.rfq_id == rfq.id, CostEstimate.organization_id == ctx.org_id)
     if to_status == "costed" and db.scalar(estimates.limit(1)) is None:
         raise InvalidTransitionError("Save a cost estimate before marking the RFQ as costed", code="PRECONDITION")
-    if to_status == "approved" and db.scalar(estimates.where(CostEstimate.status == "approved").limit(1)) is None:
-        raise InvalidTransitionError("An engineer must approve an estimate first", code="PRECONDITION")
+    if to_status == "approved":
+        from app.modules.engineering.models import FeasibilityReport, ProcessPlan
+
+        if db.scalar(estimates.where(CostEstimate.status == "approved").limit(1)) is None:
+            raise InvalidTransitionError("An engineer must approve an estimate first", code="PRECONDITION")
+        approved_plan = db.scalar(
+            select(ProcessPlan.id).where(
+                ProcessPlan.rfq_id == rfq.id,
+                ProcessPlan.organization_id == ctx.org_id,
+                ProcessPlan.status == "approved",
+            )
+        )
+        if approved_plan is None:
+            raise InvalidTransitionError("An engineer must approve the process plan first", code="PRECONDITION")
+        report = db.scalar(
+            select(FeasibilityReport).where(
+                FeasibilityReport.rfq_id == rfq.id,
+                FeasibilityReport.organization_id == ctx.org_id,
+                FeasibilityReport.status == "approved",
+            )
+        )
+        if report is None or report.plan_id != approved_plan:
+            raise InvalidTransitionError(
+                "An engineer must approve a feasibility report for the approved plan first", code="PRECONDITION"
+            )
+        if report.verdict == "not_feasible":
+            raise InvalidTransitionError("The approved feasibility report says not feasible", code="PRECONDITION")
 
 
 def status_history(db: Session, ctx: AuthContext, rfq_id: uuid.UUID) -> list[StatusHistoryOut]:
@@ -304,7 +329,24 @@ def dashboard(db: Session, ctx: AuthContext) -> dict:
         )
         or 0
     )
+    from app.modules.costing.models import CostEstimate
+    from app.modules.engineering.models import FeasibilityReport, ProcessPlan, QualityPlan, VaveProposal
+
+    pending_approvals = sum(
+        db.scalar(
+            select(func.count()).select_from(model).where(model.organization_id == ctx.org_id, model.status == status)
+        )
+        or 0
+        for model, status in (
+            (ProcessPlan, "draft"),
+            (FeasibilityReport, "draft"),
+            (QualityPlan, "draft"),
+            (CostEstimate, "draft"),
+            (VaveProposal, "proposed"),
+        )
+    )
     return {
+        "pending_approvals": int(pending_approvals),
         "open_rfqs": int(open_count),
         "by_status": by_status,
         "due_soon": due_soon,

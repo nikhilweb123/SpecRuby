@@ -11,15 +11,15 @@ import { DataTable } from "../../components/ui/DataTable";
 import { Checkbox, Field, FilterBar, Input, SearchInput, Select } from "../../components/ui/Form";
 import { ConfirmDialog, Modal } from "../../components/ui/Modal";
 import { Alert, EmptyState, ErrorState, Spinner } from "../../components/ui/States";
-import { OPERATION_TYPES } from "../../demo/rules";
-import { type MachineRecord, type MaterialRecord, type ProcessRecord, type Rate, type ToolRecord, mastersApi } from "../../lib/backend";
+import { MACHINE_OPERATIONS } from "../../demo/rules";
+import { GAUGE_TYPES, type GaugeRecord, type MachineRecord, type MaterialRecord, type ProcessRecord, type Rate, type ToolRecord, mastersApi } from "../../lib/backend";
 import { formatDate, formatMoney, humanize } from "../../lib/format";
 import { useAppMutation } from "../../lib/mutation";
 
 const isNonNeg = (v: string) => v.trim() !== "" && Number.isFinite(Number(v)) && Number(v) >= 0;
 const opt = (v: string) => (v.trim() === "" ? null : v.trim());
 const today = () => new Date().toISOString().slice(0, 10);
-const MACHINE_OPS = OPERATION_TYPES.filter((t) => !["heat_treatment", "plating", "anodising", "painting", "deburring", "inspection"].includes(t));
+const MACHINE_OPS = MACHINE_OPERATIONS;
 
 // ── Rate history (shared by machines, materials, processes) ───────────────
 type RateField = { key: keyof Rate; label: string; required: boolean };
@@ -413,21 +413,60 @@ function ToolModal({ open, onClose, tool }: { open: boolean; onClose: () => void
   );
 }
 
+function GaugeModal({ open, onClose, gauge }: { open: boolean; onClose: () => void; gauge: GaugeRecord | null }) {
+  const [form, setForm] = useState({ name: "", gauge_type: "plug" as GaugeRecord["gauge_type"], size: "", in_stock: true });
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (open) {
+      setForm(gauge ? { name: gauge.name, gauge_type: gauge.gauge_type, size: gauge.size, in_stock: gauge.in_stock } : { name: "", gauge_type: "plug", size: "", in_stock: true });
+      setError(null);
+    }
+  }, [open, gauge]);
+  const sized = ["plug", "snap", "ring", "thread_plug", "thread_ring"].includes(form.gauge_type);
+  const mutation = useAppMutation(
+    () => {
+      const body = { ...form, name: form.name.trim(), size: sized ? form.size.trim() : "" };
+      return gauge ? mastersApi.gauges.update(gauge.id, body) : mastersApi.gauges.create(body);
+    },
+    { success: gauge ? "Gauge updated" : "Gauge added", onSuccess: onClose },
+  );
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!form.name.trim()) return setError("Enter a name");
+    if (sized && !form.size.trim()) return setError("Sized gauges need the size they check, e.g. Ø40 H7 or M18x1.5");
+    mutation.mutate(undefined);
+  }
+  return (
+    <Modal open={open} onClose={onClose} title={gauge ? `Edit ${gauge.name}` : "Add gauge"} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="gauge-form" loading={mutation.isPending}>Save</Button></>}>
+      <form id="gauge-form" onSubmit={submit} className="grid gap-4 sm:grid-cols-2" noValidate>
+        {error && <p role="alert" className="text-sm text-red-600 sm:col-span-2">{error}</p>}
+        <Field label="Gauge / instrument" required className="sm:col-span-2"><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ø40 H7 plug gauge (GO/NO-GO)" /></Field>
+        <Field label="Type"><Select value={form.gauge_type} onChange={(e) => setForm({ ...form, gauge_type: e.target.value as GaugeRecord["gauge_type"] })} options={GAUGE_TYPES.map((t) => ({ value: t, label: humanize(t) }))} /></Field>
+        {sized && <Field label="Size checked" required hint="Matched against drawing fits and threads"><Input value={form.size} onChange={(e) => setForm({ ...form, size: e.target.value })} placeholder="Ø40 H7" /></Field>}
+        <div className="flex items-end"><Checkbox label="In stock" checked={form.in_stock} onChange={(e) => setForm({ ...form, in_stock: e.target.checked })} /></div>
+      </form>
+    </Modal>
+  );
+}
+
 export function ProcessesToolsPage() {
   const { can } = useAuth();
   const canWrite = can("masters:write");
   const processes = useQuery({ queryKey: ["processes"], queryFn: mastersApi.processes.list });
   const tools = useQuery({ queryKey: ["tools"], queryFn: mastersApi.tools.list });
+  const gauges = useQuery({ queryKey: ["gauges"], queryFn: mastersApi.gauges.list });
+  const [gModal, setGModal] = useState<{ open: boolean; item: GaugeRecord | null }>({ open: false, item: null });
   const [pModal, setPModal] = useState<{ open: boolean; item: ProcessRecord | null }>({ open: false, item: null });
   const [tModal, setTModal] = useState<{ open: boolean; item: ToolRecord | null }>({ open: false, item: null });
   const [rates, setRates] = useState<ProcessRecord | null>(null);
-  const [toDelete, setToDelete] = useState<{ kind: "process" | "tool"; id: string; name: string } | null>(null);
-  const remove = useAppMutation(({ kind, id }: { kind: "process" | "tool"; id: string }) => (kind === "process" ? mastersApi.processes.remove(id) : mastersApi.tools.remove(id)), { success: "Removed", onSuccess: () => setToDelete(null) });
+  const [toDelete, setToDelete] = useState<{ kind: "process" | "tool" | "gauge"; id: string; name: string } | null>(null);
+  const removers = { process: mastersApi.processes.remove, tool: mastersApi.tools.remove, gauge: mastersApi.gauges.remove };
+  const remove = useAppMutation(({ kind, id }: { kind: "process" | "tool" | "gauge"; id: string }) => removers[kind](id), { success: "Removed", onSuccess: () => setToDelete(null) });
   const basisLabel = { per_piece: "/pc", per_kg: "/kg", per_batch: "/batch" };
 
   return (
     <>
-      <PageHeader title="Processes & tooling" description="Secondary-operation rates and perishable tooling costs used by the cost engine." />
+      <PageHeader title="Processes & tooling" description="Secondary-operation rates and tooling costs used by the cost engine, and the gauges checked against process plans." />
       <ListCard query={processes}>
         <CardHeader title="Secondary processes" description="Plating, heat treatment, packing… with effective-dated rates" actions={canWrite && <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setPModal({ open: true, item: null })}>Add process</Button>} />
         {!processes.data?.length ? <EmptyState title="No secondary processes yet" /> : (
@@ -458,6 +497,22 @@ export function ProcessesToolsPage() {
           )}
         </ListCard>
       </div>
+      <div className="mt-6">
+        <ListCard query={gauges}>
+          <CardHeader title="Gauges & instruments" description="Process plans check required gauges against this list" actions={canWrite && <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setGModal({ open: true, item: null })}>Add gauge</Button>} />
+          {!gauges.data?.length ? <EmptyState title="No gauges yet" description="Add plug, snap and thread gauges and measuring instruments so plans can show what needs procuring." /> : (
+            <ul className="divide-y divide-slate-100">
+              {gauges.data.map((g) => (
+                <li key={g.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm sm:px-5">
+                  <div className="min-w-0 flex-1"><p className="font-medium text-slate-900">{g.name}</p><p className="text-xs text-slate-500">{humanize(g.gauge_type)}{g.size && ` · ${g.size}`} {!g.in_stock && <Badge tone="warning">Not in stock</Badge>}</p></div>
+                  <ActionButtons label={g.name} onEdit={canWrite ? () => setGModal({ open: true, item: g }) : undefined} onDelete={canWrite ? () => setToDelete({ kind: "gauge", id: g.id, name: g.name }) : undefined} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </ListCard>
+      </div>
+      <GaugeModal open={gModal.open} gauge={gModal.item} onClose={() => setGModal({ open: false, item: null })} />
       <ProcessModal open={pModal.open} process={pModal.item} onClose={() => setPModal({ open: false, item: null })} />
       <ToolModal open={tModal.open} tool={tModal.item} onClose={() => setTModal({ open: false, item: null })} />
       <RatesModal open={Boolean(rates)} onClose={() => setRates(null)} title={rates?.name ?? ""} canWrite={canWrite} load={() => mastersApi.processes.rates(rates!.id)} add={(b) => mastersApi.processes.addRate(rates!.id, b)}

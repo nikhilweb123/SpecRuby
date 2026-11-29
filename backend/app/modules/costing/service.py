@@ -13,6 +13,7 @@ from app.modules.audit.service import record
 from app.modules.costing.models import (
     CostEstimate,
     CuttingTool,
+    Gauge,
     Machine,
     MachineRate,
     Material,
@@ -37,13 +38,19 @@ from engines.costing.estimate import (
     calculate_estimate,
 )
 
-MASTERS = {"machine": Machine, "material": Material, "process": SecondaryProcess, "tool": CuttingTool}
+MASTERS = {
+    "machine": Machine,
+    "material": Material,
+    "process": SecondaryProcess,
+    "tool": CuttingTool,
+    "gauge": Gauge,
+}
 RATES = {
     "machine": (MachineRate, "machine_id"),
     "material": (MaterialRate, "material_id"),
     "process": (ProcessRate, "process_id"),
 }
-LABELS = {"machine": "name", "material": "grade", "process": "name", "tool": "name"}
+LABELS = {"machine": "name", "material": "grade", "process": "name", "tool": "name", "gauge": "name"}
 
 
 # ── Masters ─────────────────────────────────────────────────────────────────

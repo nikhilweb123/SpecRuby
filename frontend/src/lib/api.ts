@@ -142,6 +142,7 @@ export const api = {
   },
   post: async <T,>(path: string, body?: unknown) => (await apiFetch<T>(path, json("POST", body))).data,
   patch: async <T,>(path: string, body: unknown) => (await apiFetch<T>(path, json("PATCH", body))).data,
+  put: async <T,>(path: string, body: unknown) => (await apiFetch<T>(path, json("PUT", body))).data,
   delete: async (path: string) => {
     await apiFetch<null>(path, { method: "DELETE" });
   },

@@ -24,6 +24,7 @@ import { DocumentsTab } from "./DocumentsTab";
 import { FeasibilityTab } from "./FeasibilityTab";
 import { PlanningTab } from "./PlanningTab";
 import { PART_FAMILIES, RfqFormModal } from "./RfqForms";
+import { VaveTab } from "./VaveTab";
 
 function StatusControl({ rfq }: { rfq: Rfq }) {
   const [target, setTarget] = useState<RfqStatus | "">("");
@@ -146,6 +147,7 @@ const TABS = [
   { id: "planning", label: "Process & quality" },
   { id: "feasibility", label: "Feasibility" },
   { id: "costing", label: "Costing" },
+  { id: "vave", label: "VA/VE" },
   { id: "quotation", label: "Quotation" },
 ];
 
@@ -211,6 +213,7 @@ export function RfqDetailPage() {
         {tab === "planning" && <PlanningTab rfq={r} />}
         {tab === "feasibility" && <FeasibilityTab rfq={r} />}
         {tab === "costing" && <CostingTab rfq={r} />}
+        {tab === "vave" && <VaveTab rfq={r} />}
         {tab === "quotation" && <QuotationTab rfq={r} />}
       </div>
       <RfqFormModal open={editOpen} onClose={() => setEditOpen(false)} rfq={r} />

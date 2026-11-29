@@ -9,10 +9,9 @@ import { Card, CardBody, CardHeader } from "../../components/ui/Card";
 import { Checkbox, Field, Input, Select } from "../../components/ui/Form";
 import { Modal } from "../../components/ui/Modal";
 import { Alert, EmptyState, ErrorState, Spinner } from "../../components/ui/States";
-import { getPlanning } from "../../demo/service";
 import type { Rfq } from "../../demo/types";
 import { ApiError } from "../../lib/api";
-import { type EstimateInputs, type EstimateRequest, type EstimateResultPayload, type QuantityResult, type SavedEstimate, analysisApi, estimateApi, rfqApi } from "../../lib/backend";
+import { type EstimateInputs, type EstimateRequest, type EstimateResultPayload, type QuantityResult, type SavedEstimate, analysisApi, currentDoc, engineeringApi, estimateApi, rfqApi } from "../../lib/backend";
 import { formatDateTime, formatMoney, humanize } from "../../lib/format";
 import { useAppMutation } from "../../lib/mutation";
 import { useMasters, useOrganization } from "../../lib/queries";
@@ -145,7 +144,7 @@ export function CostingTab({ rfq }: { rfq: Rfq }) {
   const organization = useOrganization();
   const masters = useMasters();
   const analysis = useQuery({ queryKey: ["analysis", rfq.id], queryFn: () => analysisApi.get(rfq.id) });
-  const planning = useQuery({ queryKey: ["planning", rfq.id], queryFn: () => getPlanning(rfq.id) });
+  const planning = useQuery({ queryKey: ["plans", rfq.id], queryFn: () => engineeringApi.plans(rfq.id), select: (plans) => ({ plan: currentDoc(plans) }) });
   const estimates = useQuery({ queryKey: ["estimates", rfq.id], queryFn: () => estimateApi.list(rfq.id) });
 
   const empty: Form = { quantities: rfq.quantities, material_id: "", material_desc: "", rate_per_kg: "", scrap_rate_per_kg: "", gross_weight_kg: "", net_weight_kg: "", wastage_pct: "", operations: [blankOp()], tooling: [], one_time: [], secondary: [], rejection_pct: "", overhead_pct: "", profit_pct: "", notes: "" };
@@ -197,17 +196,17 @@ export function CostingTab({ rfq }: { rfq: Rfq }) {
     const mass = confirmed.find((c) => c.characteristic_type === "mass" && c.nominal_value);
     const plan = planning.data?.plan;
     const ops = (plan?.operations ?? []).filter((o) => o.machine_id && !o.is_outsourced);
-    const toolNames = [...new Set((plan?.operations ?? []).flatMap((o) => o.tools))];
-    const tools = toolNames.map((n) => masters.data!.tools.find((t) => t.name === n)).filter(Boolean);
+    const toolIds = [...new Set((plan?.operations ?? []).flatMap((o) => o.tools.map((t) => t.tool_id)).filter((id): id is string => Boolean(id)))];
+    const tools = toolIds.map((id) => masters.data!.tools.find((t) => t.id === id)).filter(Boolean);
     const secondary = outsourced.map((o) => {
-      const process = masters.data!.processes.find((p) => p.category === o.operation_type || p.name.toLowerCase().includes(o.operation_type.replace("_", " ")));
+      const process = masters.data!.processes.find((p) => p.id === o.process_id);
       return { ...blankSec(), process_id: process?.id ?? "", description: process ? "" : o.description };
     });
     update({
       quantities: rfq.quantities,
       material_id: material?.id ?? "", material_desc: "", rate_per_kg: "", scrap_rate_per_kg: "",
       gross_weight_kg: mass?.nominal_value ?? "", net_weight_kg: "", wastage_pct: "",
-      operations: ops.length ? ops.map((o) => ({ ...blankOp(), description: `${o.sequence} ${o.description}`, machine_id: o.machine_id ?? "", setup_minutes: String(o.setup_time_min), cycle_minutes: o.cycle_time_min > 0 ? String(o.cycle_time_min) : "" })) : [blankOp()],
+      operations: ops.length ? ops.map((o) => ({ ...blankOp(), description: `${o.sequence} ${o.description}`, machine_id: o.machine_id ?? "", setup_minutes: o.setup_minutes ?? "", cycle_minutes: o.cycle_minutes && Number(o.cycle_minutes) > 0 ? o.cycle_minutes : "" })) : [blankOp()],
       tooling: tools.map((t) => ({ ...blankTool(), tool_id: t!.id })),
       secondary,
       one_time: [], rejection_pct: "", overhead_pct: "", profit_pct: "",

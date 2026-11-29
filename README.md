@@ -19,7 +19,8 @@ The remaining modules still run as browser **demo modules**. See [docs/DEVELOPME
 | Cost estimates | **Live API**. Decimal engine (`backend/engines/costing/estimate.py`): material with wastage and scrap credit, machine and labour time, setup spread over the batch, tooling, one-time costs, secondary operations (per piece, per kg or per batch with a minimum charge), rejection, overhead and profit, for several quantities. Every line shows its formula. Versions snapshot their inputs and rate sources, can be compared, and are approved by an engineer |
 | Assembly cost, quotation totals | **Live API** (`/api/v1/calculations/*`, Decimal engines) |
 | Drawing analysis and engineer review | **Live API + Celery worker**. PDF text layer, OCR for scans and images (RapidOCR, offline), DXF text and dimension entities. Deterministic parser; every value keeps its source page, region, raw text and confidence; gap and conflict findings; confirm, correct (original kept), reject, manual entry; page preview with highlight; 10 credits per drawing, refunded on failure |
-| Process & quality plans, feasibility, quotations | Browser demo modules (`localStorage`), attached to live RFQ ids; they read live, engineer-confirmed drawing values and live machines. Phases 8–13 make them live |
+| Process plans, tool and gauge requirements, feasibility, quality plans, VA/VE | **Live API**, engineer-approved and versioned. Engines in `backend/engines/engineering/` read only engineer-confirmed drawing values and the machine, tool and gauge masters; every result lists its assumptions and risks. VA/VE savings are the difference of two cost-engine runs |
+| Quotations | Browser demo module (`localStorage`), attached to live RFQ ids. Phase 11 makes it live |
 
 ### Demo company
 
@@ -31,7 +32,7 @@ cd backend
 Sign in with `owner@ / admin@ / engineer@ / estimator@ / viewer@ / platform@demo.example.com`; the password for all of
 them is `demo123`. The demo RFQs come with synthetic drawing files, each clearly marked as synthetic. HM-118 is an
 image-only "scan", so it exercises OCR. `seed-demo` runs the real analysis pipeline on them, and the results wait for
-engineer review. It also seeds demo-labelled machine, material, process and tool rates and approved estimates for RFQ-1001, RFQ-1002 and RFQ-1004.
+engineer review. It also seeds demo-labelled machine, material, process and tool rates and approved estimates for RFQ-1001, RFQ-1002 and RFQ-1004, plus demo gauges. For those three RFQs an engineer has confirmed the clear drawing readings (low-confidence ones stay pending), and their plans, feasibility reports and quality plans are approved; RFQ-1002 has a VA/VE proposal.
 
 Analysis runs in the Celery worker. When developing natively on Windows, start one with
 `.venv\Scripts\python -m celery -A worker.celery_app worker -P solo -Q default,analysis,documents`. All demo data is fictional. Set `VITE_SHOW_DEMO_ACCOUNTS=false` to hide the account list.

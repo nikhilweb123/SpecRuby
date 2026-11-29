@@ -79,7 +79,7 @@ test("tour every screen without errors or overflow", async ({ page }, info) => {
 
   // RFQ workspace tabs
   await page.goto(`/rfqs/${RFQ(1)}`);
-  for (const [tab, file] of [["Overview", "11-rfq-overview"], ["Documents", "12-rfq-documents"], ["Drawing analysis", "13-rfq-analysis"], ["Process & quality", "14-rfq-planning"], ["Feasibility", "15-rfq-feasibility"], ["Costing", "16-rfq-costing"], ["Quotation", "17-rfq-quotation"]]) {
+  for (const [tab, file] of [["Overview", "11-rfq-overview"], ["Documents", "12-rfq-documents"], ["Drawing analysis", "13-rfq-analysis"], ["Process & quality", "14-rfq-planning"], ["Feasibility", "15-rfq-feasibility"], ["Costing", "16-rfq-costing"], ["VA/VE", "16b-rfq-vave"], ["Quotation", "17-rfq-quotation"]]) {
     await page.getByRole("tab", { name: tab! }).click();
     await expect(page.getByRole("tab", { name: tab! })).toHaveAttribute("aria-selected", "true");
     await shot(page, file!, p);
@@ -116,6 +116,16 @@ test("tour every screen without errors or overflow", async ({ page }, info) => {
   await expect(result.getByText("₹588.32")).toBeVisible(); // = approved estimate v1 (seed-demo)
   await expect(page.getByText("Version 1").first()).toBeVisible();
   await shot(page, "18-costing-result", p);
+
+  // Engineering is live: the seeded feasibility verdict and the RFQ-1002 VA/VE saving come from the server engines
+  await page.getByRole("tab", { name: "Feasibility" }).click();
+  await expect(page.getByText("Feasible with outsourcing").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Assumptions" })).toBeVisible();
+  await page.goto(`/rfqs/${RFQ(2)}?tab=vave`);
+  await expect(page.getByText("Ask the customer to relax the ground features")).toBeVisible();
+  await expect(page.getByText(/₹193\.78 \(16\.0%\)/)).toBeVisible();
+  await shot(page, "18b-rfq-vave", p);
+  await noHorizontalOverflow(page);
 
   // Live documents: upload a real PDF to a draft RFQ, see it listed, download identical bytes
   const pdf = Buffer.from(

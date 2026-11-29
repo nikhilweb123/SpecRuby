@@ -152,3 +152,17 @@ class CostEstimate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UniqueConstraint("rfq_id", "version", name="uq_cost_estimates_rfq_version"),
         CheckConstraint("status IN ('draft','approved','superseded')", name="status"),
     )
+
+
+class Gauge(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Inspection gauges and instruments. `size` identifies sized gauges ("Ø40 H7", "M18x1.5"); blank for
+    general instruments (micrometer, roughness tester)."""
+
+    __tablename__ = "gauges"
+
+    organization_id: Mapped[uuid.UUID] = _org()
+    name: Mapped[str] = mapped_column(String(160))
+    gauge_type: Mapped[str] = mapped_column(String(30))
+    size: Mapped[str] = mapped_column(String(60), default="")
+    in_stock: Mapped[bool] = mapped_column(Boolean, default=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

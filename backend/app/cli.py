@@ -210,6 +210,7 @@ def _wipe(db: Session) -> None:
     from app.modules.costing.models import (
         CostEstimate,
         CuttingTool,
+        Gauge,
         Machine,
         MachineRate,
         Material,
@@ -217,9 +218,15 @@ def _wipe(db: Session) -> None:
         ProcessRate,
         SecondaryProcess,
     )
+    from app.modules.engineering.models import FeasibilityReport, ProcessPlan, QualityPlan, VaveProposal
 
     for model in (
+        VaveProposal,
+        FeasibilityReport,
+        QualityPlan,
+        ProcessPlan,
         CostEstimate,
+        Gauge,
         MachineRate,
         MaterialRate,
         ProcessRate,
@@ -376,10 +383,17 @@ def seed_demo(db: Session, reset: bool) -> str:
     prices = seed_estimates(db, org.id, engineer, lambda n: _id(20000000, n))
     db.flush()
     analysed = _analyse_demo_drawings(db, org.id, owner_id)
+    from app.modules.engineering.demo_seed import seed_engineering, seed_gauges
+
+    seed_gauges(db, org.id)
+    engineer = db.get(User, _id(30000000, 3))
+    verdicts = seed_engineering(db, org.id, engineer, lambda n: _id(20000000, n))
+    db.commit()
+    checked = ", ".join(f"RFQ-{1000 + n} {v}" for n, v in verdicts.items())
     priced = "; ".join(f"RFQ-{1000 + n} INR {p['price_per_piece']}/pc x {p['quantity']}" for n, p in prices.items())
     return (
         f"Demo organisation created ({analysed} drawings analysed by the real pipeline; approved estimates: "
-        f"{priced}). Sign in as owner@demo.example.com / demo123."
+        f"{priced}; feasibility: {checked}). Sign in as owner@demo.example.com / demo123."
     )
 
 

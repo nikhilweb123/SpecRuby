@@ -92,6 +92,8 @@ Status: Approved. PostgreSQL 16, SQLAlchemy 2.0, Alembic. **Implemented so far (
 
 ## 5. Engineering outputs
 
+> **As built (migration 0006, Phases 8–10).** `gauges` [T] (name, gauge_type, size, in_stock, soft delete). `process_plans`, `feasibility_reports`, `quality_plans` [T] share: rfq_id, version (unique per RFQ), status `draft|approved|superseded`, assumptions and risks (jsonb), created_by, approved_by, approved_at, approval_note. Plan operations, report items/requirements/machine capabilities/characteristic ids, and quality rows are jsonb on their document (a version is a self-contained snapshot) rather than child tables. Reports keep plan_id and plan_version. `vave_proposals` [T]: rfq_id, estimate_id/version, rule, title, rationale, change, assumptions, risks, savings (jsonb), quantified, status `proposed|accepted|rejected|withdrawn`, decided_by/at, decision_note.
+
 **process_plans** [T] — id, rfq_id, version, is_current, status (`draft|approved`), approved_by, approved_at, notes
 
 **process_operations** [T] — id, process_plan_id, sequence, operation_type_id, machine_id (nullable), description, setup_time_min, cycle_time_min, cycle_time_provenance, is_outsourced, secondary_process_id

@@ -272,3 +272,63 @@ def test_costing_is_isolated(two_orgs):
     r = b.post(f"{API}/rfqs/{two_orgs['b_rfq']['id']}/estimates/preview", json=body)
     assert r.status_code == 404
     assert a.get(f"{API}/estimates/{estimate['id']}").json()["status"] == "draft"
+
+
+def test_engineering_is_isolated(two_orgs):
+    a, b = two_orgs["a_owner"], two_orgs["b_owner"]
+    rfq = two_orgs["a_rfq"]["id"]
+    a.post(
+        f"{API}/machines",
+        json={
+            "name": "A lathe",
+            "machine_type": "Lathe",
+            "achievable_tolerance_mm": "0.01",
+            "achievable_ra_um": "0.8",
+            "operations": ["turning", "boring", "drilling", "sawing"],
+        },
+    )
+    a.post(
+        f"{API}/rfqs/{rfq}/characteristics",
+        json={"characteristic_type": "surface_finish", "label": "Finish", "nominal_value": "1.6"},
+    )
+    gauge = a.post(f"{API}/gauges", json={"name": "A gauge", "gauge_type": "caliper"}).json()
+    plan = a.post(f"{API}/rfqs/{rfq}/process-plans/generate").json()
+    report = a.post(f"{API}/rfqs/{rfq}/feasibility").json()
+    quality = a.post(f"{API}/rfqs/{rfq}/quality-plans/generate").json()
+    a.post(f"{API}/rfqs/{rfq}/vave/generate")
+
+    for s in (b, two_orgs["b_viewer"]):
+        assert s.get(f"{API}/gauges").json() == []
+        for path in ("process-plans", "feasibility", "quality-plans", "vave"):
+            assert s.get(f"{API}/rfqs/{rfq}/{path}").status_code == 404
+        assert s.get(f"{API}/process-plans/{plan['id']}").status_code == 404
+        assert s.get(f"{API}/process-plans/{plan['id']}/resources").status_code == 404
+    for path, body in (
+        (f"/rfqs/{rfq}/process-plans/generate", None),
+        (f"/process-plans/{plan['id']}/approve", {}),
+        (f"/process-plans/{plan['id']}/revise", None),
+        (f"/rfqs/{rfq}/feasibility", None),
+        (f"/feasibility/{report['id']}/approve", {}),
+        (f"/rfqs/{rfq}/quality-plans/generate", None),
+        (f"/quality-plans/{quality['id']}/approve", {}),
+        (f"/quality-plans/{quality['id']}/revise", None),
+        (f"/rfqs/{rfq}/vave/generate", None),
+    ):
+        assert b.post(f"{API}{path}", json=body).status_code == 404, path
+    assert b.put(f"{API}/process-plans/{plan['id']}", json={"operations": []}).status_code == 404
+    assert b.put(f"{API}/quality-plans/{quality['id']}", json={"items": []}).status_code == 404
+    assert b.put(f"{API}/gauges/{gauge['id']}", json={"name": "x", "gauge_type": "caliper"}).status_code == 404
+    assert b.delete(f"{API}/gauges/{gauge['id']}").status_code == 404
+    # B's own machines/ids can't be planted into A's plan either
+    b_machine = b.post(
+        f"{API}/machines",
+        json={
+            "name": "B lathe",
+            "machine_type": "Lathe",
+            "achievable_tolerance_mm": "0.01",
+            "achievable_ra_um": "0.8",
+            "operations": ["turning"],
+        },
+    ).json()
+    ops = [{**plan["operations"][0], "machine_id": b_machine["id"]}]
+    assert a.put(f"{API}/process-plans/{plan['id']}", json={"operations": ops}).status_code == 422

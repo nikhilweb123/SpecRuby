@@ -206,7 +206,8 @@ def test_rfq_status_requires_estimates(setup):
     assert s.post(f"{API}/rfqs/{rfq['id']}/status", json={"to_status": "costed"}).status_code == 200
     assert s.post(f"{API}/rfqs/{rfq['id']}/status", json={"to_status": "approved"}).status_code == 409
     s.post(f"{API}/estimates/{est['id']}/approve")
-    assert s.post(f"{API}/rfqs/{rfq['id']}/status", json={"to_status": "approved"}).status_code == 200
+    after = s.post(f"{API}/rfqs/{rfq['id']}/status", json={"to_status": "approved"})  # now needs the plan too
+    assert after.status_code == 409 and "process plan" in after.json()["error"]["message"]
 
 
 def test_permissions_and_soft_delete(setup, invite_member):

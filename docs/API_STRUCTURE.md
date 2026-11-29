@@ -76,10 +76,21 @@ Status: Approved. **Implemented:** Auth, Organization & users, Invitations, Subs
 ### Master data `/machines`, `/materials`, `/secondary-processes`, `/tools`, `/gauges`, `/cost-settings` (A write, all read)
 - **Implemented (Phase 7):** `/machines`, `/materials`, `/secondary-processes`, `/tools`: GET list, POST, PUT `/{id}`, DELETE `/{id}` (soft; `masters:write`). Each item carries its `current_rate` (latest `effective_from` ≤ today).
 - Rate history: `GET/POST /machines/{id}/rates`, `/materials/{id}/rates`, `/secondary-processes/{id}/rates`. Rates are effective-dated and never edited; a second rate on the same date is 409 `RATE_DATE_TAKEN`. Future dates are allowed (scheduled). Organisation defaults (`default_rejection_pct`, `default_wastage_pct`, `default_overhead_pct`, `default_margin_pct`) live in organisation settings instead of `/cost-settings`.
-- Not yet: `/gauges`, `/cost-settings`, import/export, `/machine-types`, `/operation-types`.
+- **Implemented (Phases 8–10):** `/gauges` (name, gauge_type, size, in_stock; same CRUD, no rates).
+- Not yet: `/cost-settings`, import/export, `/machine-types`, `/operation-types`.
 - Planned:
 - POST `/{resource}/import` (xlsx) → 202 job · GET `/{resource}/export`
 - GET `/machine-types`, `/operation-types` (global reference lists)
+
+### Engineering documents (implemented, Phases 8–10)
+Plans, feasibility reports and quality plans are versioned: `draft → approved → superseded`. Only drafts are edited (409 `NOT_DRAFT` otherwise); `…/revise` copies an approved version into a new draft (409 `DRAFT_EXISTS` if one exists). Approval needs `engineering:approve` and supersedes the previous approved version. The engines read only engineer-confirmed drawing values; every document carries `assumptions` and `risks`. Closed RFQs → 409 `RFQ_CLOSED`. RFQ status `approved` additionally needs an approved plan and an approved, not-`not_feasible` feasibility report for that plan.
+- Plans: GET `/rfqs/{id}/process-plans` · POST `…/process-plans/generate` (template by part family + operations the confirmed drawing needs; machines picked by capability and envelope; times left null) · GET/PUT `/process-plans/{pid}` (operations with machine, vendor process, setup/cycle minutes or null, tools by master id or free text; unknown or other-tenant ids → 422) · POST `/process-plans/{pid}/revise` · POST `/process-plans/{pid}/approve` `{note}` (409 `PRECONDITION` with `details.problems`: machine and times missing) · GET `/process-plans/{pid}/resources` (tool and gauge requirements with `in_stock|not_in_stock|not_in_master|missing`)
+- Feasibility: POST `/rfqs/{id}/feasibility` (checks the current plan; earlier drafts superseded) · GET `/rfqs/{id}/feasibility` (`is_current` false once the plan changes) · POST `/feasibility/{rid}/approve` `{note}` (note required for `not_feasible`; 409 `STALE` if the plan, confirmed drawing values or machine capabilities changed; editing a plan supersedes its reports). Quality approval is also `STALE` if a row's drawing value was corrected or rejected
+- Quality: POST `/rfqs/{id}/quality-plans/generate` · GET `/rfqs/{id}/quality-plans` · PUT `/quality-plans/{qid}` `{items}` · POST `/quality-plans/{qid}/revise` · POST `/quality-plans/{qid}/approve`
+- VA/VE: POST `/rfqs/{id}/vave/generate` (rules: grinding not needed / relax ground features / cheaper material in the same category / bring an outsourced op in-house; saving = two cost-engine runs on the approved, else latest, estimate snapshot; undecided proposals are withdrawn on re-run) · GET `/rfqs/{id}/vave` · POST `/vave/{sid}/decide` `{decision: accepted|rejected, note}` (E; note required to reject)
+- Not yet: PDF/XLSX exports.
+
+Planned (original design):
 
 ### Process planning `/rfqs/{id}/process-plans`
 - POST `/rfqs/{id}/process-plans/generate` → draft plan from rules

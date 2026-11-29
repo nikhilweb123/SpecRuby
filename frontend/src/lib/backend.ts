@@ -92,6 +92,7 @@ export interface RfqPage {
 
 export interface Dashboard {
   open_rfqs: number;
+  pending_approvals: number;
   pending_review: number;
   open_findings: number;
   by_status: Partial<Record<RfqStatus, number>>;
@@ -315,7 +316,17 @@ export interface ToolRecord {
   in_stock: boolean;
 }
 
-export type MasterKind = "machines" | "materials" | "secondary-processes" | "tools";
+export const GAUGE_TYPES = ["plug", "snap", "ring", "thread_plug", "thread_ring", "micrometer", "bore_gauge", "caliper", "roughness_tester", "hardness_tester", "coating_gauge", "other"] as const;
+
+export interface GaugeRecord {
+  id: string;
+  name: string;
+  gauge_type: (typeof GAUGE_TYPES)[number];
+  size: string;
+  in_stock: boolean;
+}
+
+export type MasterKind = "machines" | "materials" | "secondary-processes" | "tools" | "gauges";
 
 function masterApi<T, In>(segment: MasterKind) {
   return {
@@ -333,6 +344,7 @@ export const mastersApi = {
   materials: masterApi<MaterialRecord, Omit<MaterialRecord, "id" | "current_rate">>("materials"),
   processes: masterApi<ProcessRecord, Omit<ProcessRecord, "id" | "current_rate">>("secondary-processes"),
   tools: masterApi<ToolRecord, Omit<ToolRecord, "id">>("tools"),
+  gauges: masterApi<GaugeRecord, Omit<GaugeRecord, "id">>("gauges"),
 };
 
 // ── Estimates ─────────────────────────────────────────────────────────────
@@ -415,3 +427,146 @@ export const estimateApi = {
   approve: (id: string) => api.post<SavedEstimate>(`/estimates/${id}/approve`),
   compare: (a: string, b: string) => api.get<EstimateComparison>("/estimates/compare", { a, b }),
 };
+
+// ── Engineering: process plans, feasibility, resources, quality plans, VA/VE ───────────────────────
+export type DocStatus = "draft" | "approved" | "superseded";
+export interface Risk { severity: "high" | "medium" | "low"; message: string }
+
+interface EngineeringDoc {
+  id: string;
+  rfq_id: string;
+  version: number;
+  status: DocStatus;
+  assumptions: string[];
+  risks: Risk[];
+  created_by_name: string | null;
+  approved_by_name: string | null;
+  approved_at: string | null;
+  approval_note: string;
+  created_at: string;
+}
+
+export interface PlanOperation {
+  id: string;
+  sequence: number;
+  operation_type: string;
+  description: string;
+  machine_id: string | null;
+  process_id: string | null;
+  setup_minutes: string | null;
+  cycle_minutes: string | null;
+  is_outsourced: boolean;
+  tools: { tool_id: string | null; name: string }[];
+  reason: string;
+}
+
+export interface ProcessPlanRecord extends EngineeringDoc {
+  operations: PlanOperation[];
+  notes: string;
+}
+
+export interface ResourceLine {
+  kind: "tool" | "gauge";
+  name: string;
+  status: "in_stock" | "not_in_stock" | "not_in_master" | "missing";
+  used_for: string[];
+  master_id: string | null;
+  note: string;
+}
+
+export interface PlanResources {
+  plan_id: string;
+  tools: ResourceLine[];
+  gauges: ResourceLine[];
+  to_procure: string[];
+  assumptions: string[];
+}
+
+export interface FeasibilityItem {
+  check: string;
+  result: "ok" | "outsourced" | "no_machine" | "envelope" | "tolerance" | "finish";
+  machines: string[];
+  reason: string;
+  recommendation: "none" | "outsource" | "invest" | "change_design";
+}
+
+type Traced = { value: string; source: string; source_id: string } | null;
+
+export interface FeasibilityRecord extends EngineeringDoc {
+  plan_id: string;
+  plan_version: number;
+  verdict: "feasible" | "feasible_with_outsourcing" | "not_feasible";
+  items: FeasibilityItem[];
+  requirements: { tightest_band_mm: Traced; finest_ra_um: Traced; max_diameter_mm: Traced; envelope_mm: string[] | null; needs: Record<string, string[]> };
+  machines: { id: string; name: string }[];
+  characteristic_ids: string[];
+  engine_version: string;
+  is_current: boolean;
+}
+
+export interface QualityRow {
+  id?: string;
+  characteristic_id: string | null;
+  characteristic: string;
+  specification: string;
+  method: string;
+  gauge: string;
+  sample_size: string;
+  frequency: string;
+  stage: "incoming" | "in_process" | "final";
+  is_critical: boolean;
+  source: string;
+}
+
+export interface QualityPlanRecord extends EngineeringDoc {
+  items: QualityRow[];
+}
+
+export interface VaveSaving { quantity: number; base_price: string; new_price: string; saving: string; saving_pct: string }
+
+export interface VaveRecord {
+  id: string;
+  rfq_id: string;
+  estimate_id: string | null;
+  estimate_version: number | null;
+  rule: "grinding_not_needed" | "relax_for_grinding" | "alternative_material" | "insource";
+  title: string;
+  rationale: string;
+  change: Record<string, unknown>;
+  assumptions: string[];
+  risks: string[];
+  savings: VaveSaving[];
+  quantified: boolean;
+  status: "proposed" | "accepted" | "rejected" | "withdrawn";
+  decided_by_name: string | null;
+  decided_at: string | null;
+  decision_note: string;
+  created_at: string;
+}
+
+export type PlanOperationInput = Omit<PlanOperation, "id"> & { id?: string };
+
+export const engineeringApi = {
+  plans: (rfqId: string) => api.get<ProcessPlanRecord[]>(`/rfqs/${rfqId}/process-plans`),
+  generatePlan: (rfqId: string) => api.post<ProcessPlanRecord>(`/rfqs/${rfqId}/process-plans/generate`),
+  updatePlan: (id: string, body: { operations: PlanOperationInput[]; notes: string }) => api.put<ProcessPlanRecord>(`/process-plans/${id}`, body),
+  revisePlan: (id: string) => api.post<ProcessPlanRecord>(`/process-plans/${id}/revise`),
+  approvePlan: (id: string, note = "") => api.post<ProcessPlanRecord>(`/process-plans/${id}/approve`, { note }),
+  resources: (planId: string) => api.get<PlanResources>(`/process-plans/${planId}/resources`),
+  feasibility: (rfqId: string) => api.get<FeasibilityRecord[]>(`/rfqs/${rfqId}/feasibility`),
+  runFeasibility: (rfqId: string) => api.post<FeasibilityRecord>(`/rfqs/${rfqId}/feasibility`),
+  approveFeasibility: (id: string, note = "") => api.post<FeasibilityRecord>(`/feasibility/${id}/approve`, { note }),
+  quality: (rfqId: string) => api.get<QualityPlanRecord[]>(`/rfqs/${rfqId}/quality-plans`),
+  generateQuality: (rfqId: string) => api.post<QualityPlanRecord>(`/rfqs/${rfqId}/quality-plans/generate`),
+  updateQuality: (id: string, items: QualityRow[]) => api.put<QualityPlanRecord>(`/quality-plans/${id}`, { items }),
+  reviseQuality: (id: string) => api.post<QualityPlanRecord>(`/quality-plans/${id}/revise`),
+  approveQuality: (id: string, note = "") => api.post<QualityPlanRecord>(`/quality-plans/${id}/approve`, { note }),
+  vave: (rfqId: string) => api.get<VaveRecord[]>(`/rfqs/${rfqId}/vave`),
+  generateVave: (rfqId: string) => api.post<VaveRecord[]>(`/rfqs/${rfqId}/vave/generate`),
+  decideVave: (id: string, decision: "accepted" | "rejected", note: string) => api.post<VaveRecord>(`/vave/${id}/decide`, { decision, note }),
+};
+
+/** The version being worked on: newest non-superseded (a draft, else the approved one). */
+export function currentDoc<T extends { status: DocStatus }>(docs: T[] | undefined): T | null {
+  return docs?.find((d) => d.status !== "superseded") ?? null;
+}

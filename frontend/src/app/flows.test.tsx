@@ -208,8 +208,22 @@ describe("drawing review (live API)", () => {
   });
 });
 
+const M = (n: number) => `70000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const planOp = (sequence: number, operation_type: string, description: string, over: Record<string, unknown> = {}) => ({ id: `op${sequence}`, sequence, operation_type, description, machine_id: null, process_id: null, setup_minutes: null, cycle_minutes: null, is_outsourced: false, tools: [], reason: "", ...over });
+const doc = (over: Record<string, unknown> = {}) => ({ id: "plan-1", rfq_id: DEMO_RFQ(1), version: 1, status: "approved", assumptions: ["Setup and cycle times are left blank for the engineer"], risks: [], created_by_name: "Priya Nair", approved_by_name: "Priya Nair", approved_at: "2026-11-15T10:00:00Z", approval_note: "", created_at: "2026-11-15T09:00:00Z", ...over });
+const FLANGE_PLAN = doc({
+  notes: "",
+  operations: [
+    planOp(10, "sawing", "Saw Ø118 EN8 bar to 33.2 mm", { machine_id: M(5), setup_minutes: "10", cycle_minutes: "1.5" }),
+    planOp(20, "turning", "Op 1: face, turn OD Ø114, rough bore", { machine_id: M(1), setup_minutes: "45", cycle_minutes: "7.5", tools: [{ tool_id: "tool-cnmg", name: "CNMG 120408 insert" }] }),
+    planOp(30, "boring", "Op 2: face to 28 ±0.05, finish bore Ø40 H7 Ra 1.6", { machine_id: M(1), setup_minutes: "30", cycle_minutes: "5.5" }),
+    planOp(40, "drilling", "Drill 4 × Ø11 on PCD Ø90", { machine_id: M(3), setup_minutes: "5", cycle_minutes: "2.5", tools: [{ tool_id: null, name: "Centre drill A3.15" }] }),
+    planOp(60, "plating", "Zinc plating (vendor)", { is_outsourced: true, process_id: "proc-zn" }),
+    planOp(70, "inspection", "Final inspection"),
+  ],
+});
+
 describe("costing (live API)", () => {
-  const M = (n: number) => `70000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const rate = (over: Record<string, string | null>) => ({ id: "r", effective_from: "2026-10-20", note: "", created_at: "2026-10-20T00:00:00Z", hourly_rate: null, labour_rate_per_hour: null, rate_per_kg: null, scrap_rate_per_kg: null, rate: null, minimum_charge: null, ...over });
   const machine = (n: number, name: string, ops: string[]) => ({ id: M(n), name, machine_type: "x", make: "", model: "", max_diameter_mm: null, max_length_mm: null, travel_x_mm: null, travel_y_mm: null, travel_z_mm: null, achievable_tolerance_mm: "0.01", achievable_ra_um: "0.8", operations: ops, is_available: true, current_rate: rate({ hourly_rate: "650.00", labour_rate_per_hour: "150.00" }) });
   const preview = {
@@ -227,6 +241,7 @@ describe("costing (live API)", () => {
     api.on("GET", "/secondary-processes", () => [200, [{ id: "proc-zn", name: "Zinc plating", category: "plating", rate_basis: "per_kg", vendor: "", current_rate: rate({ rate: "18.00", minimum_charge: "2500.00" }) }]]);
     api.on("GET", "/tools", () => [200, [{ id: "tool-cnmg", name: "CNMG 120408 insert", tool_type: "Insert", unit_cost: "450.00", parts_per_tool: 60, in_stock: true }]]);
     api.on("GET", /\/estimates$/, () => [200, []]);
+    api.on("GET", /\/process-plans$/, () => [200, [FLANGE_PLAN]]);
     api.on("GET", /\/analysis$/, () => [200, { run: null, findings: [], characteristics: [
       characteristic({ id: "m", characteristic_type: "material", label: "Material", nominal_value: null, unit: null, fit_code: null, text_value: "EN8 (080M40)", provenance: "user_confirmed", review_status: "confirmed" }),
       characteristic({ id: "w", characteristic_type: "mass", label: "Gross weight", nominal_value: "2.85", unit: "kg", fit_code: null, provenance: "user_entered", review_status: "confirmed", source_document_id: null }),
@@ -333,5 +348,88 @@ describe("documents (live)", () => {
     await user.upload(await screen.findByLabelText("Upload documents"), new File(["x"], "virus.exe"));
     expect(await screen.findByText(/\.exe is not accepted/)).toBeInTheDocument();
     expect(api.calls.some((c) => c.method === "POST" && c.path.endsWith("/documents"))).toBe(false);
+  });
+});
+
+describe("engineering (live API)", () => {
+  function engineeringApi(role: "estimator" | "engineer", plans: unknown[] = []) {
+    const api = installFakeApi(meFor(role));
+    api.on("GET", "/machines", () => [200, []]);
+    api.on("GET", "/secondary-processes", () => [200, []]);
+    api.on("GET", "/tools", () => [200, []]);
+    api.on("GET", /\/process-plans$/, () => [200, plans]);
+    api.on("GET", /\/quality-plans$/, () => [200, []]);
+    api.on("GET", /\/resources$/, () => [200, { plan_id: "plan-1", tools: [{ kind: "tool", name: "Cutting tool for 30 boring", status: "missing", used_for: ["30 boring"], master_id: null, note: "No tool listed for this operation" }], gauges: [{ kind: "gauge", name: "Ø40 H7 plug gauge (GO/NO-GO)", status: "not_in_stock", used_for: ["Bore"], master_id: "g1", note: "" }], to_procure: ["Cutting tool for 30 boring", "Ø40 H7 plug gauge (GO/NO-GO)"], assumptions: ["Instruments follow the 10:1 rule"] }]);
+    return api;
+  }
+
+  it("generates a plan on the server; blank times are flagged and approval problems are listed", async () => {
+    const user = userEvent.setup();
+    const draft = doc({ status: "draft", approved_by_name: null, approved_at: null, notes: "", risks: [{ severity: "medium", message: "30 boring: no available machine supports it within the part envelope" }],
+      operations: [planOp(10, "turning", "Rough turn", { machine_id: M(1), reason: "Flange template; LT-1: first available capable machine" }), planOp(20, "inspection", "Final inspection")] });
+    const plans: unknown[] = [];
+    const api = engineeringApi("engineer", plans);
+    api.on("POST", /\/process-plans\/generate$/, () => { plans.push(draft); return [201, draft]; });
+    api.on("POST", "/process-plans/plan-1/approve", () => [409, { error: { code: "PRECONDITION", message: "The plan isn't ready for approval", details: { problems: ["10: enter the setup time", "10: enter a cycle time above 0"] }, request_id: "x" } }]);
+    renderApp(`/rfqs/${DEMO_RFQ(1)}?tab=planning`);
+    await user.click(await screen.findByRole("button", { name: "Generate plan" }));
+    expect(await screen.findByText("Rough turn")).toBeInTheDocument();
+    expect(screen.getAllByText("Enter time")).toHaveLength(2); // setup and cycle never invented
+    expect(screen.getByText(/no available machine supports it/)).toBeInTheDocument();
+    expect(screen.getByText("Cutting tool for 30 boring")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve plan" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText("10: enter a cycle time above 0")).toBeInTheDocument();
+  });
+
+  it("estimators edit plans but can't approve them", async () => {
+    const draft = doc({ status: "draft", approved_by_name: null, approved_at: null, notes: "", operations: [planOp(10, "turning", "Rough turn")] });
+    engineeringApi("estimator", [draft]);
+    renderApp(`/rfqs/${DEMO_RFQ(1)}?tab=planning`);
+    expect(await screen.findByRole("button", { name: "Add operation" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve plan" })).not.toBeInTheDocument();
+  });
+
+  it("shows feasibility reasons, risks and assumptions; a not-feasible approval needs a note", async () => {
+    const user = userEvent.setup();
+    const report = doc({ id: "f1", status: "draft", approved_by_name: null, approved_at: null, plan_id: "plan-1", plan_version: 1, verdict: "not_feasible", is_current: true, engine_version: "engineering/1.0", machines: [{ id: "m", name: "LT-1" }], characteristic_ids: ["a", "b"],
+      items: [{ check: "Tightest tolerance", result: "tolerance", machines: [], reason: "Journal (band 0.016 mm) needs capability ≤ 0.008 mm; no planned machine achieves it", recommendation: "outsource" }],
+      requirements: { tightest_band_mm: { value: "0.016", source: "Journal", source_id: "a" }, finest_ra_um: null, max_diameter_mm: null, envelope_mm: null, needs: {} },
+      risks: [{ severity: "high", message: "1 drawing value(s) still await review and weren't used" }], assumptions: ["A machine holds a tolerance band when its achievable tolerance is ≤ half the band"] });
+    const api = engineeringApi("engineer", [FLANGE_PLAN]);
+    api.on("GET", /\/feasibility$/, () => [200, [report]]);
+    api.on("POST", "/feasibility/f1/approve", () => [200, { ...report, status: "approved" }]);
+    renderApp(`/rfqs/${DEMO_RFQ(1)}?tab=feasibility`);
+    expect(await screen.findByText(/needs capability ≤ 0.008 mm/)).toBeInTheDocument();
+    expect(screen.getByText("0.016 mm (Journal)")).toBeInTheDocument();
+    expect(screen.getByText(/still await review/)).toBeInTheDocument();
+    expect(screen.getByText(/≤ half the band/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    expect(within(dialog).getByText("A note is required here")).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/Note/), "Outsource grinding to approved vendor");
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(api.calls.find((c) => c.path === "/feasibility/f1/approve")?.body).toEqual({ note: "Outsource grinding to approved vendor" }));
+  });
+
+  it("VA/VE shows engine-calculated savings and records the engineer's decision", async () => {
+    const user = userEvent.setup();
+    const proposal = { id: "v1", rfq_id: DEMO_RFQ(2), estimate_id: "e1", estimate_version: 1, rule: "relax_for_grinding", title: "Ask the customer to relax the ground features", rationale: "Grinding is needed only because of Journal finish.", change: {}, assumptions: ["Cycle times of other operations stay the same"], risks: ["Fit and bearing life may change: the customer's design authority must approve"],
+      savings: [{ quantity: 1000, base_price: "1210.38", new_price: "1016.60", saving: "193.78", saving_pct: "16.0" }], quantified: true, status: "proposed", decided_by_name: null, decided_at: null, decision_note: "", created_at: "2026-11-29T10:00:00Z" };
+    const api = engineeringApi("engineer");
+    api.on("GET", /\/vave$/, () => [200, [proposal]]);
+    api.on("POST", "/vave/v1/decide", () => [200, { ...proposal, status: "rejected" }]);
+    renderApp(`/rfqs/${DEMO_RFQ(1)}?tab=vave`);
+    expect(await screen.findByText("Ask the customer to relax the ground features")).toBeInTheDocument();
+    expect(screen.getByText(/193.78/).textContent).toBe("₹193.78 (16.0%)");
+    expect(screen.getByText(/design authority must approve/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Reject" }));
+    expect(within(dialog).getByText("A note is required here")).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/Note/), "Customer needs k6");
+    await user.click(within(dialog).getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(api.calls.find((c) => c.path === "/vave/v1/decide")?.body).toEqual({ decision: "rejected", note: "Customer needs k6" }));
   });
 });

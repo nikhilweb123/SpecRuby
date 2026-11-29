@@ -80,6 +80,35 @@ class ToolIn(BaseModel):
     in_stock: bool = True
 
 
+GAUGE_TYPES = Literal[
+    "plug",
+    "snap",
+    "ring",
+    "thread_plug",
+    "thread_ring",
+    "micrometer",
+    "bore_gauge",
+    "caliper",
+    "roughness_tester",
+    "hardness_tester",
+    "coating_gauge",
+    "other",
+]
+
+
+class GaugeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    gauge_type: GAUGE_TYPES
+    size: str = Field(default="", max_length=60)
+    in_stock: bool = True
+
+
+class GaugeOut(GaugeIn):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+
+
 class RateOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

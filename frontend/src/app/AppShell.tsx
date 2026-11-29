@@ -176,8 +176,8 @@ export function AppShell() {
 
       <div className="lg:pl-60 print:pl-0">
         <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 print:hidden">
-          <span className="font-semibold">Partly demo.</span> Accounts, customers, RFQs, documents, drawing analysis, masters and costing are live.
-          Process plans, feasibility, quality plans and quotations are demo modules stored in this browser.{" "}
+          <span className="font-semibold">Partly demo.</span> Accounts, customers, RFQs, documents, drawing analysis, masters, costing, process and quality plans,
+          feasibility and VA/VE are live. Quotations are a demo module stored in this browser.{" "}
           <button type="button" onClick={() => setConfirmReset(true)} className="font-medium underline">
             Reset demo modules
           </button>

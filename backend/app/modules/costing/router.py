@@ -11,6 +11,8 @@ from app.modules.costing.models import CostEstimate
 from app.modules.costing.schemas import (
     EstimateOut,
     EstimateRequest,
+    GaugeIn,
+    GaugeOut,
     MachineIn,
     MachineOut,
     MachineRateIn,
@@ -35,6 +37,7 @@ MASTER_ROUTES: dict[str, tuple[str, type[BaseModel], type[BaseModel], type[BaseM
     "material": ("materials", MaterialIn, MaterialOut, MaterialRateIn),
     "process": ("secondary-processes", ProcessIn, ProcessOut, ProcessRateIn),
     "tool": ("tools", ToolIn, ToolOut, None),
+    "gauge": ("gauges", GaugeIn, GaugeOut, None),
 }
 
 

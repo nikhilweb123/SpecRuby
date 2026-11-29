@@ -7,7 +7,7 @@
  */
 import type { DemoDb } from "./types";
 
-export const DEMO_DB_VERSION = 8;
+export const DEMO_DB_VERSION = 9;
 export const DEMO_PASSWORD = "demo123";
 
 function daysAgo(now: Date, days: number, hour = 10): string {
@@ -87,68 +87,6 @@ export function buildSeed(now = new Date()): DemoDb {
     analysisRuns: [], // live now: produced by the backend analysis pipeline (seed-demo runs it)
     machines: [], // live now (backend seed-demo creates the demo masters and approved estimates)
     materials: [], // live now (backend seed-demo creates the demo masters and approved estimates)
-    processPlans: [
-      {
-        rfq_id: "20000000-0000-4000-8000-000000000001", version: 1, status: "approved", approved_by: "Priya Nair", approved_at: ago(14),
-        operations: [
-          { id: "op1", sequence: 10, operation_type: "sawing", description: "Saw Ø118 EN8 bar to 33.2 mm", machine_id: "70000000-0000-4000-8000-000000000005", setup_time_min: 10, cycle_time_min: 1.5, tools: ["Bimetal bandsaw blade 27 mm"], gauges: ["Steel rule"], is_outsourced: false },
-          { id: "op2", sequence: 20, operation_type: "turning", description: "Op 1: face, turn OD Ø114, rough bore", machine_id: "70000000-0000-4000-8000-000000000001", setup_time_min: 45, cycle_time_min: 7.5, tools: ["CNMG 120408 insert", "Boring bar S16R"], gauges: ["Vernier caliper 0–150"], is_outsourced: false },
-          { id: "op3", sequence: 30, operation_type: "boring", description: "Op 2: face to 28 ±0.05, finish bore Ø40 H7 Ra 1.6", machine_id: "70000000-0000-4000-8000-000000000001", setup_time_min: 30, cycle_time_min: 5.5, tools: ["VBMT 160404 finishing insert", "Boring bar S16R"], gauges: ["Ø40 H7 plug gauge (GO/NO-GO)", "Micrometer 25–50"], is_outsourced: false },
-          { id: "op4", sequence: 40, operation_type: "drilling", description: "Drill 4 × Ø11 on PCD Ø90", machine_id: "70000000-0000-4000-8000-000000000003", setup_time_min: 5, cycle_time_min: 2.5, tools: ["Ø11 HSS-Co drill", "Centre drill A3.15"], gauges: ["PCD check fixture"], is_outsourced: false },
-          { id: "op5", sequence: 50, operation_type: "deburring", description: "Deburr, break edges 0.5 × 45°", machine_id: null, setup_time_min: 0, cycle_time_min: 1, tools: ["Deburring tool"], gauges: [], is_outsourced: false },
-          { id: "op6", sequence: 60, operation_type: "plating", description: "Zinc plating 8–12 µm + yellow passivation (vendor)", machine_id: null, setup_time_min: 0, cycle_time_min: 0, tools: [], gauges: ["Coating thickness gauge"], is_outsourced: true },
-          { id: "op7", sequence: 70, operation_type: "inspection", description: "Final inspection and packing", machine_id: null, setup_time_min: 0, cycle_time_min: 0, tools: [], gauges: [], is_outsourced: false },
-        ],
-      },
-      {
-        rfq_id: "20000000-0000-4000-8000-000000000002", version: 1, status: "approved", approved_by: "Priya Nair", approved_at: ago(5),
-        operations: [
-          { id: "op20", sequence: 10, operation_type: "turning", description: "Rough and semi-finish turn forged preform", machine_id: "70000000-0000-4000-8000-000000000001", setup_time_min: 60, cycle_time_min: 14, tools: ["CNMG 120408 insert", "Grooving insert 3 mm"], gauges: ["Vernier caliper 0–300"], is_outsourced: false },
-          { id: "op21", sequence: 20, operation_type: "milling", description: "Mill keyway 10 × 5", machine_id: "70000000-0000-4000-8000-000000000003", setup_time_min: 30, cycle_time_min: 4, tools: ["Ø10 carbide end mill"], gauges: ["Keyway width gauge 10 P9"], is_outsourced: false },
-          { id: "op22", sequence: 30, operation_type: "heat_treatment", description: "Case carburise 0.8–1.2 mm, harden & temper 58–62 HRC (vendor)", machine_id: null, setup_time_min: 0, cycle_time_min: 0, tools: [], gauges: ["Hardness tester (HRC)"], is_outsourced: true },
-          { id: "op23", sequence: 40, operation_type: "cylindrical_grinding", description: "Grind bearing journals Ø35 k6, Ra 0.4", machine_id: "70000000-0000-4000-8000-000000000004", setup_time_min: 30, cycle_time_min: 9, tools: ["Grinding wheel A60"], gauges: ["Ø35 k6 snap gauge", "Surface roughness tester"], is_outsourced: false },
-          { id: "op24", sequence: 50, operation_type: "inspection", description: "Final inspection, PPAP sample", machine_id: null, setup_time_min: 0, cycle_time_min: 0, tools: [], gauges: [], is_outsourced: false },
-        ],
-      },
-      {
-        rfq_id: "20000000-0000-4000-8000-000000000004", version: 1, status: "approved", approved_by: "Priya Nair", approved_at: ago(15),
-        operations: [
-          { id: "op40", sequence: 10, operation_type: "turning", description: "Turn OD Ø45 r6, face to length", machine_id: "70000000-0000-4000-8000-000000000002", setup_time_min: 40, cycle_time_min: 4, tools: ["DCMT 11T304 insert"], gauges: ["Ø45 r6 snap gauge"], is_outsourced: false },
-          { id: "op41", sequence: 20, operation_type: "boring", description: "Bore Ø35 H7, chamfers", machine_id: "70000000-0000-4000-8000-000000000002", setup_time_min: 20, cycle_time_min: 3.2, tools: ["Boring bar S12M"], gauges: ["Ø35 H7 plug gauge (GO/NO-GO)"], is_outsourced: false },
-          { id: "op42", sequence: 30, operation_type: "inspection", description: "Final inspection", machine_id: null, setup_time_min: 0, cycle_time_min: 0, tools: [], gauges: [], is_outsourced: false },
-        ],
-      },
-    ],
-    qualityItems: [
-      { id: "q1", rfq_id: "20000000-0000-4000-8000-000000000001", characteristic: "Material certificate", specification: "EN8 (080M40), mill TC 3.1", method: "Document review", gauge: "—", sample_size: "Each heat", frequency: "Per lot", stage: "incoming", is_critical: true },
-      { id: "q2", rfq_id: "20000000-0000-4000-8000-000000000001", characteristic: "Bore Ø40", specification: "Ø40 H7 (+0.025 / 0)", method: "Attribute gauging", gauge: "Ø40 H7 plug gauge (GO/NO-GO)", sample_size: "5", frequency: "Every hour", stage: "in_process", is_critical: true },
-      { id: "q3", rfq_id: "20000000-0000-4000-8000-000000000001", characteristic: "Flange thickness", specification: "28 ±0.05 mm", method: "Measurement", gauge: "Micrometer 25–50", sample_size: "1", frequency: "1 in 20", stage: "in_process", is_critical: false },
-      { id: "q4", rfq_id: "20000000-0000-4000-8000-000000000001", characteristic: "Bore surface finish", specification: "Ra ≤ 1.6 µm", method: "Measurement", gauge: "Surface roughness tester", sample_size: "1", frequency: "First piece + 1 per shift", stage: "in_process", is_critical: false },
-      { id: "q5", rfq_id: "20000000-0000-4000-8000-000000000001", characteristic: "Coating thickness", specification: "8–12 µm Zn", method: "Measurement", gauge: "Coating thickness gauge", sample_size: "5", frequency: "Per plating lot", stage: "final", is_critical: false },
-      { id: "q20", rfq_id: "20000000-0000-4000-8000-000000000002", characteristic: "Journal Ø35", specification: "Ø35 k6 (+0.018 / +0.002)", method: "Attribute gauging", gauge: "Ø35 k6 snap gauge", sample_size: "100%", frequency: "Every part", stage: "in_process", is_critical: true },
-      { id: "q21", rfq_id: "20000000-0000-4000-8000-000000000002", characteristic: "Surface hardness", specification: "58–62 HRC", method: "Hardness test", gauge: "Hardness tester (HRC)", sample_size: "3", frequency: "Per heat-treatment batch", stage: "final", is_critical: true },
-    ],
-    feasibility: [
-      {
-        rfq_id: "20000000-0000-4000-8000-000000000001", version: 1, verdict: "feasible_with_outsourcing", status: "approved", approved_by: "Priya Nair", created_at: ago(14),
-        items: [
-          { operation: "10 Sawing", result: "ok", machines: ["BS-1 Bandsaw"], reason: "Ø118 bar within 330 mm capacity", recommendation: "none" },
-          { operation: "20 Turning", result: "ok", machines: ["LT-1 CNC Lathe"], reason: "Ø114 within 300 mm swing; ±0.1 within 0.01 mm capability", recommendation: "none" },
-          { operation: "30 Boring", result: "ok", machines: ["LT-1 CNC Lathe"], reason: "H7 (0.025 mm band) and Ra 1.6 achievable", recommendation: "none" },
-          { operation: "40 Drilling", result: "ok", machines: ["VMC-1 Vertical Machining Centre"], reason: "Within travel envelope", recommendation: "none" },
-          { operation: "60 Plating", result: "outsourced", machines: [], reason: "Zinc plating is done by an approved vendor", recommendation: "outsource" },
-        ],
-      },
-      {
-        rfq_id: "20000000-0000-4000-8000-000000000002", version: 1, verdict: "feasible_with_outsourcing", status: "approved", approved_by: "Priya Nair", created_at: ago(5),
-        items: [
-          { operation: "10 Turning", result: "ok", machines: ["LT-1 CNC Lathe"], reason: "420 mm length within 500 mm", recommendation: "none" },
-          { operation: "20 Milling", result: "ok", machines: ["VMC-1 Vertical Machining Centre"], reason: "Within travel envelope", recommendation: "none" },
-          { operation: "30 Heat treatment", result: "outsourced", machines: [], reason: "No in-house carburising furnace", recommendation: "outsource" },
-          { operation: "40 Cylindrical grinding", result: "ok", machines: ["CG-1 Cylindrical Grinder"], reason: "k6 (0.016 mm band) and Ra 0.4 within 0.003 mm / Ra 0.2 capability", recommendation: "none" },
-        ],
-      },
-    ],
     estimates: [], // live now (backend seed-demo creates the demo masters and approved estimates)
     quotations: [
       {
@@ -172,13 +110,6 @@ export function buildSeed(now = new Date()): DemoDb {
       { id: "a5", at: ago(8), actor: "Asha Menon", action: "update", entity: "quotation", entity_label: "Q-2026-0038", detail: "Customer accepted quotation" },
       { id: "a6", at: ago(4), actor: "Priya Nair", action: "approve", entity: "estimate", entity_label: "RFQ-1002 estimate v1", detail: "Approved estimate: ₹1,038.86 per piece" },
       { id: "a7", at: ago(2), actor: "System", action: "analyse", entity: "rfq", entity_label: "RFQ-1003", detail: "Drawing analysis finished: 6 characteristics, 4 findings" },
-    ],
-    inventory: [
-      "Bimetal bandsaw blade 27 mm", "CNMG 120408 insert", "Boring bar S16R", "Vernier caliper 0–150", "Vernier caliper 0–300",
-      "VBMT 160404 finishing insert", "Ø40 H7 plug gauge (GO/NO-GO)", "Micrometer 25–50", "Ø11 HSS-Co drill", "Centre drill A3.15",
-      "Deburring tool", "Coating thickness gauge", "Grooving insert 3 mm", "Ø10 carbide end mill", "Hardness tester (HRC)",
-      "Grinding wheel A60", "Surface roughness tester", "DCMT 11T304 insert", "Boring bar S12M", "Ø35 H7 plug gauge (GO/NO-GO)",
-      "Steel rule",
     ],
     sequences: { rfq: 1007, quote: 41 },
   };

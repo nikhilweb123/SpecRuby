@@ -313,3 +313,52 @@ def calculate_estimate(data: EstimateIn, quantities: list[int]) -> EstimateResul
     if not data.tooling and not data.one_time:
         warnings.append("No tooling cost included.")
     return EstimateResult(ENGINE_VERSION, [_for_quantity(data, q) for q in sorted(set(quantities))], warnings)
+
+
+def from_snapshot(snapshot: dict) -> EstimateIn:
+    """Rebuild the engine input from a saved estimate's resolved snapshot (values are decimal strings).
+
+    Re-running a snapshot reproduces the saved result exactly; VA/VE changes a copy and re-runs it."""
+
+    def d(value) -> Decimal | None:
+        return None if value is None else Decimal(str(value))
+
+    m = snapshot["material"]
+    return EstimateIn(
+        material=MaterialIn(
+            description=m.get("description") or "Material",
+            rate_per_kg=d(m.get("rate_per_kg")),
+            gross_weight_kg=d(m.get("gross_weight_kg")),
+            wastage_pct=d(m.get("wastage_pct")),
+            net_weight_kg=d(m.get("net_weight_kg")),
+            scrap_rate_per_kg=d(m.get("scrap_rate_per_kg")),
+        ),
+        operations=[
+            OperationIn(
+                description=o["description"],
+                machine_rate_per_hour=d(o.get("machine_rate_per_hour")),
+                labour_rate_per_hour=d(o.get("labour_rate_per_hour")),
+                setup_minutes=d(o.get("setup_minutes")),
+                cycle_minutes=d(o.get("cycle_minutes")),
+                operators=d(o.get("operators")) or Decimal(1),
+            )
+            for o in snapshot.get("operations", [])
+        ],
+        tooling=[
+            ToolingIn(t["description"], d(t.get("tool_cost")), d(t.get("parts_per_tool")))
+            for t in snapshot.get("tooling", [])
+        ],
+        one_time=[
+            OneTimeIn(o["description"], d(o.get("amount")), o.get("amortise_over_qty"))
+            for o in snapshot.get("one_time", [])
+        ],
+        secondary=[
+            SecondaryIn(
+                s["description"], s["basis"], d(s.get("rate")), d(s.get("weight_kg")), d(s.get("minimum_charge"))
+            )
+            for s in snapshot.get("secondary", [])
+        ],
+        rejection_pct=d(snapshot.get("rejection_pct")),
+        overhead_pct=d(snapshot.get("overhead_pct")),
+        profit_pct=d(snapshot.get("profit_pct")),
+    )

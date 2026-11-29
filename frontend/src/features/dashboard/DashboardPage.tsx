@@ -42,7 +42,7 @@ export function DashboardPage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         <StatTile label="Open RFQs" value={d.open_rfqs} icon={<FileText className="h-4 w-4" />} hint="Not won, lost or cancelled" />
         <StatTile label="Awaiting review" value={d.pending_review} icon={<ClipboardCheck className="h-4 w-4" />} hint="Extracted values to confirm" />
-        <StatTile label="Pending approvals" value={s.pendingApprovals} icon={<AlertTriangle className="h-4 w-4" />} hint="Plans, feasibility, estimates" />
+        <StatTile label="Pending approvals" value={d.pending_approvals} icon={<AlertTriangle className="h-4 w-4" />} hint="Drafts and VA/VE proposals awaiting an engineer" />
         <StatTile
           label="Win rate"
           value={s.winRate === null ? "—" : `${s.winRate}%`}
