@@ -11,6 +11,7 @@ Rules (REQUIREMENTS FR-05, master rule "never invent engineering values"):
 import re
 import string
 import unicodedata
+from dataclasses import replace
 
 from ai.types import ExtractedValue, TextSpan
 
@@ -45,6 +46,11 @@ MATERIAL_GRADES = [
     (r"\b42CrMo4\b", "42CrMo4"),
     (r"\bC45\b", "C45"),
     (r"\bS355(?:J2)?\b", "S355"),
+    (r"\bUSt\s?37-2\b", "USt 37-2"),
+    (r"\bRSt\s?37-2\b", "RSt 37-2"),
+    (r"\bSt\s?37-2\b", "St 37-2"),
+    (r"\bSt\s?52-3\b", "St 52-3"),
+    (r"\bDOMEX\s?\d{3}\b", None),
     (r"\b(?:AL|AA)\s?6061(?:-T6)?\b", "AL 6061-T6"),
     (r"\bEN\s?AW-?6082(?:-T6)?\b", "EN AW-6082"),
     (r"\bEN\s?AW-?6061(?:-T6)?\b", "EN AW-6061"),
@@ -95,17 +101,19 @@ _LINEAR_TOL = re.compile(
     r"(?<![\dØø⌀∅.,R])(?P<nom>" + NUM + r")\s*(?:(?:" + PM + r")\s*(?P<pm>" + NUM + r")"
     r"|\(?\s*\+\s*(?P<up>" + NUM + r")\s*/?\s*(?P<lo>-\s*" + NUM + r")\s*\)?)"
 )
-_RADIUS = re.compile(r"(?<![A-Za-z])R\s?(?P<nom>" + NUM + r")\b(?!\s*a)")
+_RADIUS = re.compile(r"(?:(?<![A-Za-z])|(?<=\d[xX]))R\s?(?P<nom>" + NUM + r")\b(?!\s*a)")
 _THREAD = re.compile(
     r"\b(?P<count>\d+\s*[xX]\s*)?M\s?(?P<d>\d{1,3}(?:[.,]\d+)?)(?:\s*[xX]\s*(?P<p>\d(?:[.,]\d+)?))?(?:\s*-\s*(?P<cls>\d[gGhH]))?\b"
 )
 _RA = re.compile(r"\bRa\s*[:=]?\s*(?P<v>" + NUM + r")\s*(?:µm|um)?", re.I)
 _HARDNESS = re.compile(r"(?P<lo>\d{2})\s*-\s*(?P<hi>\d{2})\s*HRC\b", re.I)
 _CASE_DEPTH = re.compile(r"\b(?:ECD|CHD|CASE\s+DEPTH)\s*[:=]?\s*(?P<lo>" + NUM + r")\s*-\s*(?P<hi>" + NUM + r")", re.I)
-_GENERAL_TOL = re.compile(r"\bISO\s?2768\s*-?\s*(?P<cls>[fmcvFMCV])(?:\s*[HKLhkl])?\b")
+_GENERAL_TOL = re.compile(r"\bISO\s?2768\s*-?\s*(?P<cls>[fmcvFMCV])(?:\s*(?P<geo>[HKLhkl]))?\b")
 _COATING = re.compile(
     r"\b(?:Zn|ZINC|ZINC\s+PLAT(?:E|ING)D?)\b.*?(?P<lo>\d+)\s*-\s*(?P<hi>\d+)\s*(?:µm|um|MICRON)", re.I
 )
+_CHAMFER = re.compile(r"(?<![\d.,A-Za-z])(?P<len>" + NUM + r")\s*[xX]\s*(?P<ang>15|30|45|60)\s*\u00b0")
+_WEIGHT_ONLY = re.compile(r"(?P<v>" + NUM + r")\s*(?P<u>kg|KG)")  # a title-block cell holding just the weight
 _ANGLE = re.compile(r"(?<![\d.])(?P<nom>\d{1,3}(?:[.,]\d+)?)\s*°(?:\s*(?:" + PM + r")\s*(?P<pm>\d+(?:[.,]\d+)?)\s*°?)?")
 _OCR_DIA = re.compile(r"(?<![\d.,\w])[0O]?(?P<nom>\d{1,3}(?:[.,]\d+)?)\s*" + FIT + r"\b")
 _MASS = re.compile(r"\b(?:WT|WEIGHT|MASS)\b\s*[:.]?\s*(?P<v>" + NUM + r")\s*(?P<u>KG|kg|g)\b", re.I)
@@ -125,6 +133,33 @@ def _material_text(text: str) -> list[tuple[int, int]]:
         if grade:
             ranges.append((m.start("value"), m.start("value") + grade.end()))
     return ranges
+
+
+# Only for lines the PDF reader joined by position: "35 0.0 / -0.5"
+_STACKED = re.compile(r"(?P<nom>" + NUM + r")\s+(?P<up>\+\s?" + NUM + r"|0(?:[.,]0+)?)\s*/\s*(?P<lo>-\s?" + NUM + r")")
+
+
+def _stacked(span: TextSpan, text: str) -> list[ExtractedValue]:
+    m = _STACKED.fullmatch(text)
+    if not m:
+        return []
+    upper = _num(m.group("up").replace(" ", "").lstrip("+"))
+    lower = _num(m.group("lo").replace(" ", ""))
+    return [
+        ExtractedValue(
+            "linear_dim",
+            "Dimension with stacked tolerance",
+            text,
+            span,
+            0.8,
+            nominal_value=_num(m.group("nom")),
+            unit="mm",
+            upper_tol=upper,
+            lower_tol=lower,
+            is_critical=abs(float(upper) - float(lower)) <= 0.05,
+            inferred=True,  # the two limits were paired by their position, so an engineer must check them
+        )
+    ]
 
 
 def _tol(pm: str | None, up: str | None, lo: str | None) -> tuple[str | None, str | None]:
@@ -153,6 +188,14 @@ def parse_span(span: TextSpan) -> list[ExtractedValue]:
     # A CAD dimension entity: the number IS a dimension (measured by the CAD system), not free text.
     if span.kind == "dimension" and re.fullmatch(NUM, text):
         return [ExtractedValue("linear_dim", "Dimension (CAD)", text, span, 0.95, nominal_value=_num(text), unit="mm")]
+    if span.kind == "stacked_tolerance":
+        return _stacked(span, text)
+    if span.kind == "joined_symbol":
+        # The sign and number were paired by position: read them as usual, but make an engineer check them.
+        return [
+            replace(v, inferred=True, parse_certainty=min(v.parse_certainty, 0.85))
+            for v in parse_span(replace(span, kind="text"))
+        ]
     out.extend(_material(span, text))
     taken.extend(_material_text(text))
     for m in _GENERAL_TOL.finditer(text):
@@ -164,7 +207,24 @@ def parse_span(span: TextSpan) -> list[ExtractedValue]:
                 m.group(0),
                 span,
                 0.95,
-                text_value=f"ISO 2768-{m.group('cls').lower()}",
+                text_value=f"ISO 2768-{m.group('cls').lower()}{(m.group('geo') or '').upper()}",
+            ),
+        )
+    for m in _CHAMFER.finditer(text):
+        if not free(m):
+            continue
+        written = f"{m.group('len')} x {m.group('ang')}\u00b0"
+        add(
+            m,
+            ExtractedValue(
+                "angle",
+                f"Chamfer {written}",
+                m.group(0),
+                span,
+                0.9,
+                nominal_value=_num(m.group("ang")),
+                unit="\u00b0",
+                text_value=f"Chamfer {written}",
             ),
         )
     for m in _HOLES.finditer(text):
@@ -293,6 +353,14 @@ def parse_span(span: TextSpan) -> list[ExtractedValue]:
                     unit="mm",
                 ),
             )
+    alone = _WEIGHT_ONLY.fullmatch(text)
+    if alone and free(alone):
+        add(
+            alone,
+            ExtractedValue(
+                "mass", "Weight (as written)", text, span, 0.75, nominal_value=_num(alone.group("v")), unit="kg"
+            ),
+        )
     for m in _ANGLE.finditer(text):
         if free(m):
             upper, lower = _tol(m.group("pm"), None, None)

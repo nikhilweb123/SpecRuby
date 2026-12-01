@@ -16,7 +16,9 @@ class TextSpan:
     bbox: tuple[float, float, float, float]
     confidence: float
     method: str  # pdf_text | ocr | dxf
-    kind: str = "text"  # text | dimension (a CAD dimension entity whose text is the measured value)
+    # text | dimension (a CAD dimension entity: the text is the measured value)
+    # | stacked_tolerance, joined_symbol (pieces joined because of their position on the page)
+    kind: str = "text"
 
 
 @dataclass(frozen=True)

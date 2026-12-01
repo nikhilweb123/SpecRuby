@@ -167,3 +167,60 @@ def test_real_fits_are_still_proposed_when_ocr_loses_the_diameter_symbol(text, n
 def test_material_is_still_read_alongside_the_fix():
     v = only("MATL: EN8 (080M40)", method="ocr", confidence=0.97)
     assert (v.characteristic_type, v.text_value) == ("material", "EN8 (080M40)")
+
+
+@pytest.mark.parametrize(
+    ("text", "grade"),
+    [
+        ("St 52-3", "St 52-3"),
+        ("St52-3", "St 52-3"),
+        ("USt 37-2", "USt 37-2"),
+        ("RSt 37-2", "RSt 37-2"),
+        ("St 37-2", "St 37-2"),
+        ("DOMEX 355", "DOMEX 355"),
+    ],
+)
+def test_older_structural_steels_are_kept_as_written(text, grade):
+    v = only(text)
+    assert (v.characteristic_type, v.text_value) == ("material", grade)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("ISO 2768-mK", "ISO 2768-mK"),
+        ("PER ISO 2768-fH", "ISO 2768-fH"),
+        ("ISO 2768-m", "ISO 2768-m"),
+        ("ISO2768 mk", "ISO 2768-mK"),
+    ],
+)
+def test_general_tolerance_keeps_the_geometry_class(text, expected):
+    assert only(text).text_value == expected
+
+
+@pytest.mark.parametrize(("text", "written"), [("2x45\u00b0", "2 x 45\u00b0"), ("12 X 30\u00b0", "12 x 30\u00b0")])
+def test_chamfer_keeps_its_length(text, written):
+    v = only(text)
+    assert (v.characteristic_type, v.text_value) == ("angle", f"Chamfer {written}")
+
+
+def test_a_plain_angle_is_not_called_a_chamfer():
+    v = only("45\u00b0")
+    assert (v.label, v.text_value) == ("Angle", None)
+
+
+@pytest.mark.parametrize(("text", "radius"), [("4xR5", "5"), ("2XR10,5", "10.5"), ("R15", "15")])
+def test_radius_with_a_count(text, radius):
+    v = only(text)
+    assert (v.characteristic_type, v.nominal_value) == ("radius", radius)
+
+
+@pytest.mark.parametrize("text", ["BR15", "2xBR15"])
+def test_letters_before_r_still_do_not_make_a_radius(text):
+    assert not [v for v in parse_span(span(text)) if v.characteristic_type == "radius"]
+
+
+def test_a_cell_holding_only_a_weight_is_read_with_lower_certainty():
+    v = only("7,25 kg")
+    assert (v.characteristic_type, v.nominal_value, v.unit) == ("mass", "7.25", "kg") and v.confidence < 0.8
+    assert not parse_span(span("Max load 500 kg"))

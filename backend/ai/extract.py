@@ -2,6 +2,8 @@
 
 import io
 import logging
+import re
+from dataclasses import dataclass
 from functools import lru_cache
 
 import cv2
@@ -96,17 +98,177 @@ def ocr_image(image: np.ndarray, page: int) -> list[TextSpan]:
     return spans
 
 
+# CAD symbol fonts draw a symbol where the stored character is an ordinary one. Only characters confirmed on real
+# files are listed, and they are translated only inside text set in that font.
+SYMBOL_FONTS = {"AIGDT": str.maketrans({"n": "\u00d8", "`": "\u00b1"})}
+
+
+def decode_symbols(text: str, font: str) -> str:
+    name = font.rsplit("+", 1)[-1].upper()  # embedded subsets are named like "ABCDEF+AIGDT"
+    table = SYMBOL_FONTS.get(name)
+    return text.translate(table) if table else text
+
+
+@dataclass(frozen=True)
+class Line:
+    text: str
+    bbox: tuple[float, float, float, float]
+    direction: tuple[float, float]  # unit vector along which the text reads
+    kind: str = "text"  # text | joined_symbol | stacked_tolerance
+
+
+_NUMBER = r"\d+(?:[.,]\d+)?"
+# nominal with the upper limit: "35 0.0"
+_UPPER_LINE = re.compile(_NUMBER + r"\s+(?:\+\s?" + _NUMBER + r"|0(?:[.,]0+)?)")
+_LOWER_LINE = re.compile(r"-\s?" + _NUMBER)
+# the other arrangement: nominal with the lower limit, "35- 0,0", and "+" / "0,1" as two pieces beside it
+_NOMINAL_LOWER = re.compile(r"(?P<nom>" + _NUMBER + r")\s*(?P<lo>-\s?" + _NUMBER + r")")
+_PLAIN_NUMBER = re.compile(_NUMBER)
+_SIZE = re.compile(_NUMBER + r"(?:\s?[A-Za-z]{1,2}\d{1,2})?")  # a size, optionally with its fit code
+DIAMETER_SIGN = "\u00d8"
+
+
+class _Frame:
+    """A box measured along the reading direction and across it."""
+
+    def __init__(self, line: Line):
+        dx, dy = (round(v) for v in line.direction)
+        x0, y0, x1, y1 = line.bbox
+        horizontal = abs(dx) >= abs(dy)
+        sign = (dx if horizontal else dy) or 1
+        low, high = (x0, x1) if horizontal else (y0, y1)
+        self.direction = (dx, dy)
+        self.start, self.end = (low, high) if sign > 0 else (-high, -low)
+        self.near, self.far = (y0, y1) if horizontal else (x0, x1)
+        self.length, self.thickness = self.end - self.start, self.far - self.near
+        self.centre = (self.near + self.far) / 2
+
+
+def _shared_across(a: _Frame, b: _Frame) -> float:
+    return min(a.far, b.far) - max(a.near, b.near)
+
+
+def _follows(first: Line, second: Line, max_gap: float) -> bool:
+    """`second` starts where `first` ends, on the same baseline."""
+    a, b = _Frame(first), _Frame(second)
+    if a.direction != b.direction or b.thickness <= 0:
+        return False
+    gap = b.start - a.end
+    return -0.25 * b.thickness <= gap <= max_gap * b.thickness and _shared_across(a, b) >= 0.7 * min(
+        a.thickness, b.thickness
+    )
+
+
+def _beside(main: _Frame, other: _Frame) -> bool:
+    """`other` sits next to `main` across the reading direction, as a stacked limit does."""
+    gap = max(main.near, other.near) - min(main.far, other.far)
+    return (
+        main.direction == other.direction
+        and other.thickness > 0
+        and gap <= 0.3 * other.thickness
+        and abs(main.centre - other.centre) >= 0.4 * other.thickness
+    )
+
+
+def _stacked_under(upper: Line, lower: Line) -> bool:
+    a, b = _Frame(upper), _Frame(lower)
+    shared = min(a.end, b.end) - max(a.start, b.start)
+    return b.length > 0 and shared >= 0.8 * b.length and _beside(a, b)
+
+
+def _union(*lines: Line) -> tuple[float, float, float, float]:
+    return (
+        min(ln.bbox[0] for ln in lines),
+        min(ln.bbox[1] for ln in lines),
+        max(ln.bbox[2] for ln in lines),
+        max(ln.bbox[3] for ln in lines),
+    )
+
+
+def _unique_pairs(options: dict[int, list[tuple[int, ...]]]) -> dict[int, tuple[int, ...]]:
+    """Keep only matches that are the single choice for their line and share no piece with another match."""
+    claims = [piece for found in options.values() for match in found for piece in match]
+    return {
+        key: found[0]
+        for key, found in options.items()
+        if len(found) == 1 and all(claims.count(piece) == 1 for piece in found[0])
+    }
+
+
+def _merge(lines: list[Line], pairs: dict[int, tuple[int, ...]], make) -> list[Line]:
+    used = {piece for match in pairs.values() for piece in match}
+    return [
+        make(line, [lines[j] for j in pairs[i]]) if i in pairs else line
+        for i, line in enumerate(lines)
+        if i not in used
+    ]
+
+
+def join_lone_symbols(lines: list[Line]) -> list[Line]:
+    """CAD programs often place the diameter sign and its number as separate pieces of text."""
+    options = {
+        i: [(j,) for j, other in enumerate(lines) if _SIZE.fullmatch(other.text) and _follows(line, other, 0.3)]
+        for i, line in enumerate(lines)
+        if line.text == DIAMETER_SIGN
+    }
+    return _merge(
+        lines,
+        _unique_pairs(options),
+        lambda sign, rest: Line(sign.text + rest[0].text, _union(sign, rest[0]), sign.direction, "joined_symbol"),
+    )
+
+
+def join_stacked_tolerances(lines: list[Line]) -> list[Line]:
+    """Join tolerance limits set on two levels. Nothing is joined when more than one arrangement is possible."""
+    simple = {
+        i: [(j,) for j, w in enumerate(lines) if _LOWER_LINE.fullmatch(w.text) and _stacked_under(line, w)]
+        for i, line in enumerate(lines)
+        if _UPPER_LINE.fullmatch(line.text)
+    }
+    lines = _merge(
+        lines,
+        _unique_pairs(simple),
+        lambda up, rest: Line(f"{up.text} / {rest[0].text}", _union(up, rest[0]), up.direction, "stacked_tolerance"),
+    )
+
+    split: dict[int, list[tuple[int, ...]]] = {}
+    pluses = [j for j, ln in enumerate(lines) if ln.text == "+"]
+    numbers = [j for j, ln in enumerate(lines) if _PLAIN_NUMBER.fullmatch(ln.text)]
+    for i, line in enumerate(lines):
+        if line.kind != "text" or not _NOMINAL_LOWER.fullmatch(line.text):
+            continue
+        main = _Frame(line)
+        found = []
+        for p in pluses:
+            for n in numbers:
+                sign, value = _Frame(lines[p]), _Frame(lines[n])
+                within = sign.start >= main.start - 3 and value.end <= main.end + 3
+                if within and _follows(lines[p], lines[n], 0.5) and _beside(main, value):
+                    found.append((p, n))
+        split[i] = found
+
+    def combine(line: Line, rest: list[Line]) -> Line:
+        m = _NOMINAL_LOWER.fullmatch(line.text)
+        assert m
+        text = f"{m.group('nom')} +{rest[1].text} / {m.group('lo')}"
+        return Line(text, _union(line, *rest), line.direction, "stacked_tolerance")
+
+    return _merge(lines, _unique_pairs(split), combine)
+
+
 def _page_lines(page: pymupdf.Page, number: int) -> list[TextSpan]:
     """Text layer, one span per line, with the line's bounding box."""
     w, h = page.rect.width, page.rect.height
-    spans = []
+    lines = []
     for block in page.get_text("dict")["blocks"]:
         for line in block.get("lines", []):
-            text = "".join(s["text"] for s in line["spans"]).strip()
+            text = "".join(decode_symbols(s["text"], s.get("font", "")) for s in line["spans"]).strip()
             if text:
-                x0, y0, x1, y1 = line["bbox"]
-                spans.append(TextSpan(text, number, _norm_bbox(x0, y0, x1, y1, w, h), 1.0, "pdf_text"))
-    return spans
+                lines.append(Line(text, tuple(line["bbox"]), tuple(line.get("dir", (1.0, 0.0)))))
+    return [
+        TextSpan(line.text, number, _norm_bbox(*line.bbox, w, h), 1.0, "pdf_text", line.kind)
+        for line in join_stacked_tolerances(join_lone_symbols(lines))
+    ]
 
 
 def extract_pdf(data: bytes) -> tuple[list[TextSpan], int, list[str], list[str]]:
