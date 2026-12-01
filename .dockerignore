@@ -8,3 +8,8 @@
 .env
 backend
 docs
+# Never send deployment secrets or private files into a build
+deploy
+eval-private
+eval-private.zip
+demo-video

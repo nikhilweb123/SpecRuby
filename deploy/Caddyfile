@@ -1,0 +1,21 @@
+# HTTPS certificates are obtained and renewed automatically for APP_DOMAIN.
+# No access log is enabled here, so one-time tokens in URLs are not recorded by Caddy.
+{$APP_DOMAIN} {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+
+	request_body {
+		max_size 51MB
+	}
+
+	handle /api/* {
+		header X-Content-Type-Options "nosniff"
+		header X-Frame-Options "DENY"
+		header Referrer-Policy "strict-origin-when-cross-origin"
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy web:80
+	}
+}

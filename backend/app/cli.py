@@ -14,7 +14,9 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from app import operator_tools
 from app.core.config import get_settings
+from app.core.errors import AppError
 from app.core.security import hash_password
 from app.core.storage import get_storage
 from app.db.session import get_sessionmaker
@@ -22,7 +24,7 @@ from app.modules.analysis.models import AnalysisFinding, AnalysisJob, ExtractedT
 from app.modules.audit.models import AuditLog
 from app.modules.documents.demo_files import synthetic_dxf, synthetic_pdf, synthetic_scanned_pdf, synthetic_step
 from app.modules.documents.models import Document
-from app.modules.identity.models import Membership, Organization, User
+from app.modules.identity.models import ROLES, Membership, Organization, User
 from app.modules.rfqs.models import Customer, Rfq, RfqStatusHistory
 from app.modules.subscriptions.models import CreditEntry, Subscription
 from app.modules.subscriptions.service import plan_by_code
@@ -502,9 +504,28 @@ def main(argv: list[str] | None = None) -> None:
     seed.add_argument("--reset", action="store_true")
     admin = sub.add_parser("make-platform-admin")
     admin.add_argument("email")
+    member = sub.add_parser("add-member", help="create an account (no email service yet)")
+    member.add_argument("owner_email")
+    member.add_argument("email")
+    member.add_argument("full_name")
+    member.add_argument("role", choices=ROLES)
+    reset = sub.add_parser("reset-password", help="set a new generated password")
+    reset.add_argument("email")
     args = parser.parse_args(argv)
     with get_sessionmaker()() as db:
-        message = seed_demo(db, args.reset) if args.command == "seed-demo" else make_platform_admin(db, args.email)
+        try:
+            if args.command == "seed-demo":
+                message = seed_demo(db, args.reset)
+            elif args.command == "make-platform-admin":
+                message = make_platform_admin(db, args.email)
+            elif args.command == "add-member":
+                password = operator_tools.add_member(db, args.owner_email, args.email, args.full_name, args.role)
+                message = f"Account created for {args.email}. Password (shown once): {password}"
+            else:
+                password = operator_tools.reset_password(db, args.email)
+                message = f"New password for {args.email} (shown once): {password}"
+        except (operator_tools.OperatorError, AppError) as exc:
+            raise SystemExit(f"Error: {exc}") from exc
         db.commit()
     print(message)
 

@@ -1,0 +1,125 @@
+# Single-server deployment for client testing (UAT). NOT a hardened production setup.
+# Only Caddy (80/443, automatic HTTPS) is reachable from outside. Start it with deploy/setup.sh.
+name: specruby-uat
+
+x-backend: &backend
+  # Built once by the api service; migrate and worker reuse the same image.
+  image: specruby-uat-backend
+  environment:
+    ENVIRONMENT: production
+    LOG_LEVEL: INFO
+    SECRET_KEY: ${SECRET_KEY:?run deploy/setup.sh}
+    STORAGE_ENCRYPTION_KEY: ${STORAGE_ENCRYPTION_KEY:?run deploy/setup.sh}
+    DATABASE_URL: postgresql+psycopg://specruby:${POSTGRES_PASSWORD:?run deploy/setup.sh}@db:5432/specruby
+    REDIS_URL: redis://redis:6379/0
+    STORAGE_LOCAL_PATH: /data/storage
+    PUBLIC_APP_URL: https://${APP_DOMAIN:?run deploy/setup.sh}
+    CORS_ORIGINS: https://${APP_DOMAIN}
+    # Caddy sets X-Forwarded-For and the API port is not published, so only Caddy can reach it.
+    FORWARDED_ALLOW_IPS: "*"
+  volumes:
+    - storage:/data/storage
+  restart: unless-stopped
+  logging: &logs
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: specruby
+      POSTGRES_USER: specruby
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U specruby -d specruby"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 1g
+    restart: unless-stopped
+    logging: *logs
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+    restart: unless-stopped
+    logging: *logs
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *backend
+    build:
+      context: ../backend
+      args:
+        INSTALL_DEV: "false"
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+    mem_limit: 2g
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "worker.celery_app", "worker", "-Q", "default,analysis,documents", "--concurrency", "1", "-l", "info"]
+    mem_limit: 3g
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  web:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+    # Nginx looks up the "api" host when it starts, so the API must be running first.
+    depends_on:
+      api: { condition: service_healthy }
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *logs
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_started }
+    mem_limit: 256m
+    restart: unless-stopped
+    logging: *logs
+
+volumes:
+  postgres_data:
+  redis_data:
+  storage:
+  caddy_data:
+  caddy_config:
